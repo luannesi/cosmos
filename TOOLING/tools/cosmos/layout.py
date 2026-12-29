@@ -546,9 +546,9 @@ SETTINGS = {
             "Bash(node -e:*)", "Bash(sed -i:*)", "Bash(tee:*)",
         ],
         "allow": [
-            "Bash(cosmos:*)", "Bash(cosmos:*)",
-            "Bash(bin/cosmos:*)", "Bash(bin/cosmos:*)",
-            "Bash(./bin/cosmos:*)", "Bash(./bin/cosmos:*)",
+            "Bash(cosmos:*)",
+            "Bash(bin/cosmos:*)",
+            "Bash(./bin/cosmos:*)",
             "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)",
             "Bash(git show:*)", "Bash(git fetch:*)",
         ],

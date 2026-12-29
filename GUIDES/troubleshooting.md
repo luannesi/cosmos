@@ -34,6 +34,18 @@ pip install -r TOOLING/requirements.txt
 Dentro do cérebro, o guard só aceita `bin/cosmos ...`; `python bin/cosmos` é negado.
 Na primeira abertura, o Claude Code pede para confiar na pasta e aprovar os hooks: aprove.
 
+## No Windows, só a primeira linha do texto foi gravada
+
+No PowerShell e no Prompt de Comando, um argumento com várias linhas é cortado na primeira. Envie o texto
+pela entrada padrão, com `-` no lugar dele:
+
+```powershell
+$OutputEncoding = [Text.UTF8Encoding]::new()
+Get-Content -Raw -Encoding utf8 texto.md | bin\cosmos.cmd note create --title "Título" --body -
+```
+
+No Git Bash, usado pelo Claude Code, isso não acontece.
+
 ## O sistema está pausado
 
 `runtime/PAUSED` é o freio de emergência. Leia o motivo no arquivo e, se estiver tudo certo, retome:
