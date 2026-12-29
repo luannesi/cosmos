@@ -1,5 +1,5 @@
 #!/bin/sh
-''''exec sh -c 'for p in python3 python py; do "$p" -V >/dev/null 2>&1 && exec "$p" "$0" "$@"; done; echo "Python 3 nao encontrado (precisa de python3, python ou py)." >&2; exit 127' "$0" "$@" # '''
+''''exec sh -c 'for t in "import yaml" "pass"; do for p in python3 python py; do "$p" -c "$t" >/dev/null 2>&1 && exec "$p" "$0" "$@"; done; done; echo "Python 3 nao encontrado (precisa de python3, python ou py)." >&2; exit 127' "$0" "$@" # '''
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from tools.cosmos.worker import main

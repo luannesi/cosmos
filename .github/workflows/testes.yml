@@ -31,6 +31,7 @@ jobs:
       - name: Unidade
         run: python -m pytest TOOLING/tests -q
       - name: Aceitação
+        if: ${{ !cancelled() }}
         working-directory: at-suite
         run: >
           python -m pytest -q -n auto
@@ -51,6 +52,7 @@ jobs:
       - name: Unidade
         run: py -3 -m pytest TOOLING/tests -q
       - name: Aceitação
+        if: ${{ !cancelled() }}
         working-directory: at-suite
         run: >
           py -3 -m pytest -q -n auto

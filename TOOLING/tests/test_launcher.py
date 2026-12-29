@@ -44,3 +44,16 @@ def test_wrapper_executa_direto_pelo_shell(nome):
     p = subprocess.run(["sh", str(RAIZ / "bin" / nome), "--help"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert p.returncode == 0 and "usage" in p.stdout.lower(), p.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32" or shutil.which("sh") is None, reason="precisa de sh POSIX")
+def test_wrapper_prefere_o_python_com_as_dependencias(tmp_path):
+    """Com mais de um Python na máquina, vale o que tem as bibliotecas do kit, não o primeiro."""
+    (tmp_path / "python3").write_text('#!/bin/sh\n[ "$2" = "import yaml" ] && exit 1\necho errado\n')
+    (tmp_path / "python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    for f in ("python3", "python"):
+        (tmp_path / f).chmod(0o755)
+    p = subprocess.run([shutil.which("sh"), str(RAIZ / "bin" / "cosmos"), "--help"],
+                       capture_output=True, text=True, encoding="utf-8",
+                       env={"PATH": f"{tmp_path}:/usr/bin:/bin"})
+    assert p.returncode == 0 and "usage" in p.stdout.lower(), p.stdout + p.stderr
