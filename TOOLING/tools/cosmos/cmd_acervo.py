@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import (areas, assinatura, contexto, entidades, episodico, gitops,
+from . import (areas, assinatura, captura, contexto, entidades, episodico, gitops,
                ids, indice, layout, ledger, mapa, migracao, onboarding, saude, validador,
                yamlio)
 from .repo import ErroCosmos, Identidade, cfg_repo, eh_protegido
@@ -762,6 +762,25 @@ def cmd_inbox_add(repo: Path, ident: Identidade, args) -> None:
     _registrar_e_comitar(repo, ident, action="inbox.add", entity_id=fm["id"],
                          mensagem=f"inbox {fm['id']}")
     saida({"id": fm["id"]})
+
+
+def cmd_inbox_captura(repo: Path, ident: Identidade, args) -> None:
+    """§14.2: capturas de outros apps, lidas do repositório de cada um."""
+    if args.sub == "pull":
+        r = captura.puxar(repo, ident)
+        n = sum(len(x["new"]) + len(x["updated"]) for x in r)
+        if n:
+            commit(repo, ident, f"inbox pull: {n} itens")
+        saida({"apps": r})
+        return
+    if args.sub == "connect":
+        r = captura.ligar(repo, ident, args.app, args.url, args.since, args.sensitive == "yes")
+    else:
+        r = captura.desligar(repo, ident, args.app)
+    ledger.append(repo, actor=ident.ator, surface=ident.surface,
+                  action=f"inbox.{args.sub}", risk_class="A4", summary=args.app)
+    commit(repo, ident, f"inbox {args.sub}: {args.app}")
+    saida(r)
 
 
 def cmd_promote(repo: Path, ident: Identidade, args) -> None:

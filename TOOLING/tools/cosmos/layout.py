@@ -15,7 +15,7 @@ from .ids import agora
 # Formato do cérebro: o número que ele declara em metadata/tooling.yaml. Só muda
 # junto com uma migração em `migracao.py`. Sem o campo, `cosmos upgrade` recusa.
 FORMATO = 2
-TAG = "v0.2.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
+TAG = "v0.3.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
 
 PASTAS = [
     "inbox", "sources", "wiki", "areas", "resources", "projects", "tasks",
@@ -217,6 +217,15 @@ SCHEMAS = {
         "properties": {"executors": {"type": "array", "items": {
             "type": "object", "required": ["id", "git_identity"],
             "additionalProperties": True}}},
+    },
+    "capture.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object", "additionalProperties": False, "required": ["apps"],
+        "properties": {"apps": {"type": "object", "additionalProperties": {
+            "type": "object", "additionalProperties": False, "required": ["url", "since"],
+            "properties": {"url": {"type": "string"},
+                           "since": {"type": "string", "pattern": r"^\d{4}-\d\d-\d\d$"},
+                           "sensitive": {"type": "boolean"}}}}},
     },
     "approval.schema.json": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
