@@ -350,8 +350,18 @@ def _model(repo: Path, ident: Identidade, args) -> None:
         runtime.cmd_model_list(repo, args)
 
 
+def _texto_da_entrada(args) -> None:
+    """`--body -` e `--text -` leem o texto da entrada padrão (Acervo §21)."""
+    for campo in ("body", "text"):
+        if getattr(args, campo, None) == "-":
+            bruto = sys.stdin.buffer.read().decode("utf-8-sig")
+            setattr(args, campo, bruto.replace("\r\n", "\n").rstrip("\n"))
+            return
+
+
 def main(argv: list[str] | None = None) -> int:
     args = construir_parser().parse_args(argv)
+    _texto_da_entrada(args)
     if getattr(args, "formato", None) is None:
         args.formato = "json"
     if args.comando == "init":

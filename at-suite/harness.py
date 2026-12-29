@@ -78,7 +78,7 @@ class CLI:
         self.name = name
 
     def __call__(self, *args: str, identity: "Identity | None" = None,
-                 expect_ok: bool | None = None) -> Result:
+                 expect_ok: bool | None = None, entrada: str | None = None) -> Result:
         if not self.binary:
             raise CLIUnavailable(
                 f"`{self.name}` não apontado. Rode com "
@@ -88,8 +88,8 @@ class CLI:
         if identity:
             env.update(identity.env())
         proc = subprocess.run(
-            [*_invocacao(self.binary), *args], cwd=self.cwd, env=env,
-            capture_output=True, text=True, timeout=120,
+            [*_invocacao(self.binary), *args], cwd=self.cwd, env=env, input=entrada,
+            capture_output=True, text=True, encoding="utf-8", timeout=120,
         )
         res = Result(proc.returncode, proc.stdout, proc.stderr)
         if expect_ok is True and not res.ok:

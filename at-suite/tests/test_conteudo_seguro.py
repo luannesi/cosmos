@@ -25,6 +25,16 @@ def _sem_marcadores(repo):
             assert "<<<<<<< " not in texto and ">>>>>>> " not in texto, p
 
 
+def test_texto_de_varias_linhas_pela_entrada_padrao(cosmos):
+    """§21: `-` lê a entrada padrão; no Windows o `.cmd` cortaria o argumento."""
+    texto = "Primeira linha: ação\n\n- segunda\n- terceira"
+    nid = _nota(cosmos, "Longa", "x")
+    cosmos("note", "update", nid, "--body", "-", entrada=texto, identity=HUMAN, expect_ok=True)
+    assert texto in cosmos("note", "show", nid, identity=HUMAN, expect_ok=True).json()["body"]
+    inb = cosmos("inbox", "add", "--text", "-", entrada=texto, identity=HUMAN, expect_ok=True)
+    assert texto in cosmos("inbox", "show", inb.json()["id"], identity=HUMAN, expect_ok=True).json()["body"]
+
+
 def test_sync_preserva_os_dois_textos(repo, cosmos, clone):
     """§17.3 ordem 5: o texto da nota sobrevive, inclusive com `=======` e tabela."""
     nid = _nota(cosmos, "Disputada", "original")
@@ -33,8 +43,8 @@ def test_sync_preserva_os_dois_textos(repo, cosmos, clone):
 
     um = "Texto da máquina um\n=======\nfim da um"
     dois = "Texto da máquina dois\n\n| a | b |\n| --- | --- |\n| 1 | 2 |"
-    cosmos("note", "update", nid, "--body", um, identity=HUMAN, expect_ok=True)
-    cosmos_outro("note", "update", nid, "--body", dois, identity=HUMAN, expect_ok=True)
+    cosmos("note", "update", nid, "--body", "-", entrada=um, identity=HUMAN, expect_ok=True)
+    cosmos_outro("note", "update", nid, "--body", "-", entrada=dois, identity=HUMAN, expect_ok=True)
     assert cosmos_outro("sync", identity=HUMAN, expect_ok=True).json()["synced"]
 
     corpo = cosmos_outro("note", "show", nid, identity=HUMAN, expect_ok=True).json()["body"]

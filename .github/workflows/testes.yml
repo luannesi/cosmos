@@ -57,3 +57,4 @@ jobs:
         run: >
           py -3 -m pytest -q -n auto
           --cosmos-bin="$env:GITHUB_WORKSPACE\TOOLING\bin\cosmos.cmd"
+          --episodic-bin="$env:GITHUB_WORKSPACE\TOOLING\bin\episodic-ref.cmd"

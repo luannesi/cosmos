@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from harness import GUARD_CASES
+from harness import GUARD_CASES, _invocacao
 
 SPECS = Path(__file__).resolve().parents[2] / "SPECS"
 
@@ -83,7 +82,7 @@ def test_nenhum_comando_fantasma():
 
 def test_cli_real_tem_os_comandos_declarados(cosmos_bin):
     """Nem comando declarado e ausente, nem comando presente e não declarado."""
-    ajuda = subprocess.run([sys.executable, str(cosmos_bin), "--help"],
+    ajuda = subprocess.run([*_invocacao(str(cosmos_bin)), "--help"],
                            capture_output=True, text=True, encoding="utf-8").stdout
     reais = set(re.findall(r"^    ([a-z]+)\b", ajuda, re.M))
     blocos = _cli_block(ACERVO, 21) + _cli_block(RUNTIME, 38)
