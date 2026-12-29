@@ -681,7 +681,6 @@ def test_at28_local_only_forbidden_in_cloud_reachable_repo(repo, cosmos):
                 "--execution", "local", identity=HUMAN)
     assert res.denied, "§4.1: local_only em repo alcançável pela nuvem é recusado"
 
-    assert cosmos("validate", identity=HUMAN).denied or True
 
 
 # --------------------------------------------------------------------------- #

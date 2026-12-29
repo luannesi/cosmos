@@ -13,13 +13,17 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import ids, yamlio
-from .repo import ErroCosmos, nuvem_alcanca
+from .repo import ErroCosmos, cfg_repo, nuvem_alcanca
 
 CAMPOS_COMUNS = ("id", "type", "schema_version", "title", "status",
                  "created_at", "updated_at", "created_by", "updated_by")
 
 
 ESQUEMA_ITEM = "1.0"      # versão gravada em cada entidade
+
+
+# Campos com regra própria; por `--field` ela seria contornada.
+SO_POR_OPCAO = {"id", "type", "privacy", "execution", "sensitive", "privacy_class"}
 
 
 def _numero(versao) -> tuple[int, ...]:
@@ -77,9 +81,23 @@ COM_TITULO = frozenset(t for t, pasta in ids.PASTAS.items() if not pasta.startsw
 
 
 def sensivel(fm: dict) -> bool:
-    """O título não pode aparecer fora do arquivo: nome, commit e ledger (§7.2)."""
+    """O título não pode aparecer no nome do arquivo (§7.2)."""
     return (str(fm.get("sensitive") or "").lower() in ("true", "yes")
             or fm.get("privacy") == "local_only")
+
+
+def presos_a_esta_maquina(repo: Path) -> list[str]:
+    """Itens `local_only` num cérebro com remoto fora daqui: publicar os divulgaria (§4.1)."""
+    if not nuvem_alcanca(repo):
+        return []
+    saida = []
+    for path in todas(repo):
+        try:
+            if yamlio.ler(path)[0].get("privacy") == "local_only":
+                saida.append(ids.id_do_nome(path.name))
+        except Exception:
+            continue            # ilegível: o validador acusa
+    return saida
 
 
 def nome_base(fm: dict) -> str:
@@ -184,6 +202,9 @@ def criar(repo: Path, tipo: str, ator: str, opcoes: dict) -> dict:
         # Nota evergreen nasce semente: `draft` -> `active` (broto) -> `canonical` (evergreen).
         fm["authority"] = "draft"
 
+    if (tipo in COM_TITULO and not opcoes.get("privacy")
+            and cfg_repo(repo).get("default_privacy") == "local_only"):
+        opcoes = {"privacy": "local_only", **{k: v for k, v in opcoes.items() if k != "privacy"}}
     aplicar_opcoes(repo, fm, opcoes, ator, criando=True)
     return fm
 
@@ -228,6 +249,11 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
             for par in valor if isinstance(valor, list) else [valor]:
                 if "=" in par:
                     k, v = par.split("=", 1)
+                    if k.strip() in SO_POR_OPCAO:
+                        raise ErroCosmos(
+                            f"`{k.strip()}` não se altera por `--field`: as regras de "
+                            "privacidade não seriam conferidas. Use a opção própria.",
+                            "policy")
                     fm[k.strip()] = v.strip()
         elif chave == "source_refs":
             refs = list(valor) if isinstance(valor, list) else [valor]

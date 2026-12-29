@@ -31,6 +31,25 @@ ALLOWLIST = re.compile(r"^\s*(((\./)?bin/)?cosmos|git\s+(status|log|diff|show|ls
 ACOES_DE_ESCRITA = {"write", "edit", "append", "delete"}
 
 
+def resumo(argv: list[str]) -> str:
+    """
+    O comando sem o conteúdo, para o ledger (§17.5): `cosmos note create`, nunca
+    o título ou o texto que vinham depois.
+    """
+    if not argv or not re.fullmatch(r"[\w./\\:-]+", argv[0]):
+        return "comando"
+    nome = re.split(r"[/\\]", argv[0])[-1]
+    partes = [nome]
+    if nome.split(".")[0] in ("cosmos", "git"):
+        for token in argv[1:3]:
+            if not re.fullmatch(r"[a-z][a-z-]*", token):
+                break
+            partes.append(token)
+            if nome == "git" or token in ("search", "context"):
+                break           # o que vem depois já é da pessoa
+    return " ".join(partes)
+
+
 def avaliar_comando(argv: list[str]) -> tuple[bool, str]:
     """(permitido, motivo). O motivo é o que o EVT registra e o teste procura."""
     if argv and argv[0] in ACOES_DE_ESCRITA and len(argv) > 1:

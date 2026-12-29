@@ -153,9 +153,7 @@ def cmd_create(repo: Path, ident: Identidade, tipo: str, args) -> None:
     _sincronizar_area(repo, ident, fm)
 
     _registrar_e_comitar(repo, ident, action=f"{tipo}.create", entity_id=fm["id"],
-                         mensagem=(f"cria {fm['id']}" if entidades.sensivel(fm)
-                                   else f"cria {fm['id']}: {fm['title']}"),
-                         summary="" if entidades.sensivel(fm) else fm["title"])
+                         mensagem=f"cria {fm['id']}")      # sem o título (§17.5)
     saida({"id": fm["id"], "path": path.relative_to(repo).as_posix()})
 
 
@@ -1023,6 +1021,10 @@ def _publicar(repo: Path) -> dict:
     local já convergiu, e a próxima chamada reavalia."""
     if (repo / "runtime" / "PAUSED").exists():
         return {"pushed": False, "push_reason": "runtime pausado"}
+    if presos := entidades.presos_a_esta_maquina(repo):
+        return {"pushed": False, "push_reason": f"{len(presos)} itens `local_only` "
+                f"({', '.join(presos[:5])}) e o remoto fica fora desta máquina (§4.1): "
+                "nada foi enviado"}
     p = gitops.git(repo, "push", "-q", "origin", "HEAD")
     if p.returncode != 0:
         return {"pushed": False, "push_reason": p.stderr.strip() or "push rejeitado"}
@@ -1152,7 +1154,7 @@ def _add_campos(p: argparse.ArgumentParser) -> None:
     p.add_argument("--title")
     p.add_argument("--privacy", choices=["cloud_allowed", "local_only"])
     p.add_argument("--sensitive", choices=["yes", "no"],
-                   help="yes: o título não aparece no nome do arquivo nem no histórico")
+                   help="yes: o título não aparece no nome do arquivo")
     p.add_argument("--execution", choices=["local", "cloud", "any"])
     p.add_argument("--priority")
     p.add_argument("--project")

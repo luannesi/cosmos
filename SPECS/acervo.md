@@ -157,7 +157,7 @@ A estrutura física pode variar se os contratos lógicos forem preservados.
 Disto seguem duas regras normativas:
 
 1. **Conteúdo que não pode sair da máquina vive num repositório para o qual o runtime na nuvem não tem credencial.** A fronteira é a ausência de um segredo, não uma regra consultada por código. É por isso que a separação por `privacy_class` existe, e é a única forma de `local_only` significar alguma coisa.
-2. **Num repositório alcançável pela nuvem, `privacy: local_only` é proibido** — o validador rejeita a combinação. Um campo que promete o que não entrega é pior que sua ausência, porque convida o usuário a guardar ali justamente o que importa. Nesses repositórios o campo admite apenas `cloud_allowed`.
+2. **Num repositório alcançável pela nuvem, `privacy: local_only` é proibido** — o validador rejeita a combinação. Um campo que promete o que não entrega é pior que sua ausência, porque convida o usuário a guardar ali justamente o que importa. Nesses repositórios o campo admite apenas `cloud_allowed`. "Alcançável" é o que o Git diz, não só o que foi declarado: vale o `remote` de `metadata/repo.yaml` **ou** qualquer remoto do Git que não seja uma pasta desta máquina. Se um remoto desses aparecer depois, `cosmos sync` e o claim **MUST** recusar o envio enquanto houver item `local_only`. Com `default_privacy: local_only`, todo item novo da pessoa nasce `local_only`.
 
 Dentro do repositório local-only, vale a **herança por derivação**: uma entidade canônica criada por executor local num RUN cujo contexto contenha entidade `local_only` nasce `local_only` e `execution: local`. A herança se aplica a entidades canônicas, **não** a views derivadas, índices ou `runtime/` — do contrário todo briefing que mencione uma tarefa local contaminaria o repositório inteiro em semanas, e o único caminho de volta seria um A4 por item.
 
@@ -301,7 +301,7 @@ Uma entidade com `migrated_to` preenchido é **read-only**: o validador rejeita 
 - Mudar o título pela CLI muda o nome do arquivo. Um nome que a pessoa deu à mão, começando pelo ID, fica até a próxima mudança de título.
 - A pasta de projeto usa a mesma forma, mas guarda o título de quando nasceu: outra máquina pode estar criando arquivos nela.
 - Entidades de `runtime/` ficam só com o ID.
-- **Item sensível** (`sensitive: true` ou `privacy: local_only`) fica só com o ID, e o título não entra na mensagem do commit nem no ledger. Marcar depois esconde o nome atual, mas não apaga o que o histórico do Git já guardou. O título continua dentro do arquivo: isto não é controle de acesso (§4).
+- **Item sensível** (`sensitive: true` ou `privacy: local_only`) fica só com o ID. Marcar depois esconde o nome atual, mas não apaga o que o histórico do Git já guardou. O título continua dentro do arquivo: isto não é controle de acesso (§4).
 
 **Restrições de sistema de arquivos.** O esquema de IDs é compatível com sistemas de arquivos **insensíveis a maiúsculas** por construção: o alfabeto é `[A-Z0-9]` sem minúsculas, logo dois IDs distintos nunca colidem ao serem comparados sem diferenciar caso. Isto não é acidente e **MUST** ser preservado por qualquer extensão do esquema — acrescentar minúsculas tornaria `TSK-…-ABCDEF` e `TSK-…-abcdef` o mesmo arquivo no Windows e no macOS, e entidades diferentes no Linux.
 
@@ -884,6 +884,8 @@ Hash chain (`previous_event_hash`), Merkle root periódico e âncora externa sã
 O ledger de §17.1 registra **o que foi feito**, não **o conteúdo trabalhado**. Campos do EVT são públicos dentro do repositório por construção (`event_id`, `ts`, `actor`, `surface`, `action`, `entity_id`, `run_id`, `risk_class`, `policy`, `approval_id`, `commit`).
 
 **MUST NOT** entrar no EVT, em nenhuma circunstância: segredos e credenciais; conteúdo de entidade (o EVT referencia `entity_id`, quem tem acesso ao repositório lê a entidade); `decision_note` de APV (fica na APV, sujeita ao mesmo controle de acesso do repositório).
+
+A mesma regra vale para as mensagens de commit que a CLI escreve: o ID, nunca o título. Do comando que o guard avalia, o ledger guarda só o nome (`cosmos note create`), sem os argumentos.
 
 O campo `summary` é livre e **SHOULD** descrever a ação, nunca o dado: "atualizou status da tarefa", não "atualizou status para *rejeitado por resultado de exame*". O validador não consegue verificar isto semanticamente; é responsabilidade do adapter que escreve o EVT (`cosmos audit append`), que **MUST** truncar `summary` ao limite declarado em `metadata/repo.yaml` (`audit_summary_max`, default 200 caracteres).
 
