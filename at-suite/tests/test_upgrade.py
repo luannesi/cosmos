@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import AGENT, CLI, HUMAN, frontmatter, git
+from harness import AGENT, CLI, HUMAN, find_entity, frontmatter, git
 
 pytestmark = pytest.mark.acervo
 
@@ -47,9 +47,10 @@ def kit_anterior(repo: Path) -> Path:
 def conteudo(repo: Path) -> dict:
     saida = {}
     for p in repo.rglob("*.md"):
-        if ".git" not in p.parts and ID.match(p.stem):
+        if ".git" not in p.parts and ID.match(p.stem.split("--")[0]):
             corpo = p.read_text(encoding="utf-8").split("---", 2)[2]
-            saida[p.relative_to(repo).as_posix()] = (corpo, frontmatter(p))
+            pasta = p.parent.relative_to(repo).as_posix()
+            saida[f"{pasta}/{p.stem.split('--')[0]}"] = (corpo, frontmatter(p))
     return saida
 
 
@@ -134,7 +135,7 @@ def test_upgrade_desfaz_e_refaz(antigo):
                 expect_ok=True).json()["id"]
     cosmos("upgrade", "--undo", identity=HUMAN, expect_ok=True)
     assert cosmos("health", identity=HUMAN).json()["vendored_tag"] == "v0.0.1"
-    assert (repo / "wiki" / f"{nid}.md").exists(), "o que veio depois continua"
+    assert find_entity(repo, nid).exists(), "o que veio depois continua"
     r = cosmos("upgrade", "--apply", identity=HUMAN, expect_ok=True).json()
     assert r["applied"] and r["kit"]["kept_yours"] == []
 
@@ -161,7 +162,7 @@ def test_formato_mais_novo_so_permite_leitura(repo, cosmos):
 
 def test_schema_migrate_nao_rebaixa(repo, cosmos):
     nid = cosmos("note", "create", "--title", "Futura", identity=HUMAN, expect_ok=True).json()["id"]
-    p = repo / "wiki" / f"{nid}.md"
+    p = find_entity(repo, nid)
     p.write_text(p.read_text(encoding="utf-8").replace("schema_version: '1.0'",
                                                        "schema_version: '3.0'"), encoding="utf-8")
     cosmos("schema", "migrate", identity=HUMAN, expect_ok=True)
@@ -224,3 +225,83 @@ def test_cerebro_sem_formato_e_recusado(repo, cosmos):
     git(repo, "commit", "-qam", "sem formato", identity=HUMAN)
     r = cosmos("upgrade", "--apply", identity=HUMAN)
     assert r.denied and r.mentions("format_version")
+
+
+@pytest.fixture
+def formato_1(tmp_path, cosmos_bin):
+    if not cosmos_bin:
+        pytest.skip("`cosmos` não apontado")
+    bundle = next(b for b in INSTANCIAS if b.name.startswith("formato-1-"))
+    repo = abrir(bundle, tmp_path / "cerebro")
+    return repo, CLI(cosmos_bin, repo, "cosmos")
+
+
+def test_formato_2_poe_o_titulo_no_nome(formato_1):
+    repo, cosmos = formato_1
+    cosmos("upgrade", "--apply", identity=HUMAN, expect_ok=True)
+    nomes = [p.stem.partition("--")[2] for p in (repo / "wiki").glob("NTE-*.md")]
+    assert sorted(nomes) == ["", "dormir-bem-melhora-o-treino", "plano-de-treino",
+                             "um-titulo-bem-comprido-desses-que-a-pessoa-escreve"]
+    assert list(repo.glob("projects/PRJ-*/tasks/TSK-*--comprar-tenis.md"))
+    assert not list(repo.glob("runtime/automations/*--*")), "runtime fica só com o código"
+
+
+def test_desfazer_devolve_nomes_que_a_ferramenta_antiga_le(formato_1):
+    repo, cosmos = formato_1
+    cosmos("upgrade", "--apply", identity=HUMAN, expect_ok=True)
+    nova = cosmos("note", "create", "--title", "Escrita depois", identity=HUMAN,
+                  expect_ok=True).json()["id"]
+    antiga = next((repo / "wiki").glob("NTE-*--plano-de-treino.md")).stem.split("--")[0]
+    cosmos("note", "update", antiga, "--title", "Outro plano", identity=HUMAN, expect_ok=True)
+    cosmos("upgrade", "--undo", identity=HUMAN, expect_ok=True)
+    velha = CLI(str(repo / "bin" / "cosmos"), repo, "cosmos")
+    assert velha("health", identity=HUMAN).json()["running_tag"] == "v0.1.0"
+    for eid in (nova, antiga):
+        assert velha("note", "show", eid, identity=HUMAN).ok
+    assert velha("validate", identity=HUMAN).ok
+    assert cosmos("upgrade", "--apply", identity=HUMAN, expect_ok=True).json()["applied"]
+
+
+def test_maquina_no_formato_1_converge(formato_1, tmp_path):
+    """Enquanto uma atualiza, a outra edita uma nota e cria uma tarefa no projeto."""
+    repo, cosmos = formato_1
+    outro = tmp_path / "outra"
+    subprocess.run(["git", "clone", "-q", str(repo), str(outro)], check=True)
+    velha = CLI(str(outro / "bin" / "cosmos"), outro, "cosmos")
+    nota = next((outro / "wiki").glob("NTE-*.md"))
+    nota.write_text(nota.read_text(encoding="utf-8") + "mais uma linha\n", encoding="utf-8")
+    prj = next((outro / "projects").glob("PRJ-*")).name
+    tsk = velha("task", "create", "--title", "Alongar", "--project", prj, identity=HUMAN,
+                expect_ok=True).json()["id"]
+    cosmos("upgrade", "--apply", identity=HUMAN, expect_ok=True)
+    velha("sync", identity=HUMAN, expect_ok=True)
+    nova = CLI(str(outro / "bin" / "cosmos"), outro, "cosmos")
+    nova("sync", identity=HUMAN, expect_ok=True)
+    assert find_entity(outro, tsk).name == f"{tsk}--alongar.md"
+    assert "mais uma linha" in find_entity(outro, nota.stem).read_text(encoding="utf-8")
+    assert nova("validate", identity=HUMAN).ok
+
+
+def test_nota_reescrita_no_formato_1_nao_se_perde(formato_1, cosmos_bin, tmp_path):
+    """O sync antigo recusa sem mexer em nada; o upgrade na outra máquina resolve."""
+    repo, cosmos = formato_1
+    remoto, outro = tmp_path / "remoto.git", tmp_path / "outra"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remoto)], check=True)
+    git(repo, "remote", "add", "origin", str(remoto))
+    git(repo, "push", "-q", "origin", "main")
+    subprocess.run(["git", "clone", "-q", str(remoto), str(outro)], check=True)
+    velha = CLI(str(outro / "bin" / "cosmos"), outro, "cosmos")
+    nid = next((outro / "wiki").glob("NTE-*.md")).stem
+    texto = "\n".join(f"linha nova {i}" for i in range(60))
+    velha("note", "update", nid, "--body", texto, identity=HUMAN, expect_ok=True)
+    cosmos("upgrade", "--apply", identity=HUMAN, expect_ok=True)
+    cosmos("sync", identity=HUMAN, expect_ok=True)
+
+    if not velha("sync", identity=HUMAN).ok:
+        assert "linha nova 59" in find_entity(outro, nid).read_text(encoding="utf-8")
+        assert not git(outro, "status", "--porcelain").stdout
+        CLI(cosmos_bin, outro, "cosmos")("upgrade", "--apply", identity=HUMAN, expect_ok=True)
+    nova = CLI(str(outro / "bin" / "cosmos"), outro, "cosmos")
+    nova("sync", identity=HUMAN, expect_ok=True)
+    assert "linha nova 59" in find_entity(outro, nid).read_text(encoding="utf-8")
+    assert nova("validate", identity=HUMAN).ok

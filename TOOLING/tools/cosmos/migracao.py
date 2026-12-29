@@ -39,11 +39,29 @@ class Migracao:
     campos: frozenset = frozenset({"schema_version"})
     corpo: bool = False
     caminhos: tuple[str, ...] = ()
+    renomeia: bool = False              # troca o nome de arquivos de entidade
+    # O que o `--undo` precisa fazer com o que foi escrito depois do upgrade,
+    # para as ferramentas antigas continuarem a enxergar.
+    voltar: Callable[[Path], None] | None = None
 
 
-# O formato 1 é o da primeira versão pública; a cadeia começa no 2:
-# Migracao(2, "o que muda", funcao), Migracao(3, …): uma por formato, em ordem.
-MIGRACOES: list[Migracao] = []
+def _para_2(repo: Path) -> None:
+    # As pastas de projeto antigas ficam: uma máquina ainda no formato 1 pode
+    # estar criando tarefas nelas, e mover a pasta travaria o sync dela.
+    entidades.atualizar_todas(repo)
+
+
+def _voltar_do_2(repo: Path) -> None:
+    for path in entidades.todas(repo):
+        entidades.renomear(path, {}, base=ids.id_do_nome(path.name))
+
+
+# O formato 1 é o da primeira versão pública; a cadeia começa no 2: uma
+# migração por formato, em ordem.
+MIGRACOES: list[Migracao] = [
+    Migracao(2, "põe o título no nome dos arquivos, depois do código", _para_2,
+             renomeia=True, voltar=_voltar_do_2),
+]
 
 
 def formato(repo: Path) -> int:
@@ -147,6 +165,7 @@ def _conferir(antes: Path, depois: Path, migracoes: list[Migracao], do_kit: set[
     campos = {c for m in migracoes for c in m.campos}
     livres = [c for m in migracoes for c in m.caminhos]
     corpo_livre = any(m.corpo for m in migracoes)
+    renomeia = any(m.renomeia for m in migracoes)
     gerados = {"metadata/tooling.yaml", layout.MANIFESTO, "AGENTS.md", "CLAUDE.md"} | do_kit
 
     gitops.git(depois, "add", "-A")
@@ -159,7 +178,14 @@ def _conferir(antes: Path, depois: Path, migracoes: list[Migracao], do_kit: set[
         if rel == "audit/events.jsonl":
             if not d.exists() or not d.read_bytes().startswith(a.read_bytes()):
                 problemas.append("o registro de eventos foi reescrito")
-        elif ids.id_valido(Path(rel).stem) and rel.endswith(".md"):
+        elif eid := ids.id_do_nome(Path(rel).name):
+            if renomeia and not d.exists():
+                # Mesma entidade, na mesma pasta, com outro nome.
+                iguais = [p for p in d.parent.glob(f"{eid}*.md")
+                          if ids.id_do_nome(p.name) == eid]
+                d = iguais[0] if len(iguais) == 1 else d
+            elif renomeia and not a.exists() and entidades.achar(antes, eid):
+                continue                # o nome novo; conferido pelo antigo
             if not d.exists() or not a.exists():
                 problemas.append(f"{rel}: entidade criada ou removida")
                 continue
@@ -287,6 +313,15 @@ def desfazer(repo: Path, ident) -> dict:
     if not sha:
         raise ErroCosmos("não há upgrade para desfazer", "reference")
 
+    # Quem mudou de nome depois do upgrade volta ao nome que ele deu; sem isso o
+    # Git veria um arquivo apagado e outro criado, e não a mesma entidade.
+    no_upgrade = {i: r for r in gitops.git(repo, "ls-tree", "-r", "-z", "--name-only", sha)
+                  .stdout.split("\0") if (i := ids.id_do_nome(Path(r).name))}
+    for path in entidades.todas(repo):
+        rel = no_upgrade.get(ids.id_do_nome(path.name))
+        if rel and (repo / rel).parent == path.parent:
+            entidades.renomear(path, {}, base=Path(rel).stem)
+    gitops.git(repo, "add", "-A")
     p = gitops.git(repo, "revert", "--no-commit", sha)
     # Ledger só cresce e índices se refazem: nenhum dos dois é revertido.
     gitops.git(repo, "checkout", "HEAD", "--", "audit/events.jsonl")
@@ -299,6 +334,11 @@ def desfazer(repo: Path, ident) -> dict:
         raise ErroCosmos("mudanças feitas depois do upgrade se cruzam com ele em "
                         f"{', '.join(presos[:5])}; nada foi alterado. O estado anterior "
                         f"está em `antes-do-upgrade-{sha and _pai(repo, sha)}`", "integrity")
+    for m in reversed(MIGRACOES):
+        if m.para > formato(repo) and m.voltar:
+            m.voltar(repo)
+    if (repo / "indexes" / "bm25.json").exists():
+        indice.rebuild(repo)
     ledger.append(repo, actor=ident.ator, surface=ident.surface, action="upgrade.undo",
                   risk_class="A4", policy="owner")
     gitops.git(repo, "add", "-A")

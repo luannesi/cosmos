@@ -62,12 +62,18 @@ def test_ha_um_cerebro_de_exemplo_de_cada_formato_anterior():
 def test_passa_por_todos_os_formatos_em_ordem(cerebro, monkeypatch):
     ordem = []
     _futuro(monkeypatch,
-            migracao.Migracao(2, "renomeia área", lambda r: (ordem.append(2), _renomeia_area(r)),
+            migracao.Migracao(3, "renomeia área", lambda r: (ordem.append(3), _renomeia_area(r)),
                               campos=frozenset({"area"})),
-            migracao.Migracao(3, "nada", lambda r: ordem.append(3)))
+            migracao.Migracao(4, "nada", lambda r: ordem.append(4)))
     r = migracao.atualizar(cerebro, IDENT, aplicar=True)
-    assert r["applied"] and ordem == [2, 3] and migracao.formato(cerebro) == 3
+    assert r["applied"] and ordem == [3, 4] and migracao.formato(cerebro) == 4
     assert any(yamlio.ler(p)[0].get("area_id") == "saude" for p in entidades.todas(cerebro))
+
+
+def _renomeia_e_apaga(repo):
+    p = next((repo / "wiki").glob("NTE-*.md"))
+    yamlio.escrever(p, yamlio.ler(p)[0], "")
+    p.rename(p.with_name(p.name.replace("dormir", "acordar")))
 
 
 def _apaga_texto(repo):
@@ -81,9 +87,11 @@ def _apaga_texto(repo):
     lambda r: next((r / "wiki").glob("NTE-*.md")).unlink(),
     lambda r: (r / "resources" / "lista.txt").unlink(),
     lambda r: (r / "audit" / "events.jsonl").write_text("", encoding="utf-8"),
-], ids=["texto", "campo", "entidade", "arquivo", "ledger"])
-def test_migracao_que_perde_conteudo_nao_e_aplicada(cerebro, monkeypatch, ruim):
-    _futuro(monkeypatch, migracao.Migracao(2, "com defeito", ruim))
+    _renomeia_e_apaga,
+], ids=["texto", "campo", "entidade", "arquivo", "ledger", "texto-renomeado"])
+@pytest.mark.parametrize("renomeia", [False, True])
+def test_migracao_que_perde_conteudo_nao_e_aplicada(cerebro, monkeypatch, ruim, renomeia):
+    _futuro(monkeypatch, migracao.Migracao(3, "com defeito", ruim, renomeia=renomeia))
     antes = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cerebro,
                            capture_output=True).stdout
     r = migracao.atualizar(cerebro, IDENT, aplicar=True)

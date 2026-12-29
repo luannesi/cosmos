@@ -36,7 +36,7 @@ def construir(repo: Path) -> dict:
             continue
         texto = " ".join([str(fm.get("title", "")), corpo,
                           " ".join(str(v) for v in fm.values() if isinstance(v, str))])
-        docs[fm.get("id", path.stem)] = {
+        docs[fm.get("id") or ids.id_do_nome(path.name)] = {
             "tokens": normalizar(texto),
             "path": path.relative_to(repo).as_posix(),
             "title": fm.get("title", ""),

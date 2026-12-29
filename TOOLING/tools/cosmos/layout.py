@@ -14,8 +14,8 @@ from .ids import agora
 
 # Formato do cérebro: o número que ele declara em metadata/tooling.yaml. Só muda
 # junto com uma migração em `migracao.py`. Sem o campo, `cosmos upgrade` recusa.
-FORMATO = 1
-TAG = "v0.1.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
+FORMATO = 2
+TAG = "v0.2.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
 
 PASTAS = [
     "inbox", "sources", "wiki", "areas", "resources", "projects", "tasks",

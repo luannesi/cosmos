@@ -2,7 +2,8 @@
 Entidades canônicas: criação, atualização, leitura (Acervo §7).
 
 Regras que vivem aqui porque são do modelo, não da CLI:
-- o ID é imutável e o nome do arquivo é o ID (§7.2), logo renomear título nunca move arquivo;
+- o ID é imutável e abre o nome do arquivo; o título que vem depois dele é só para a
+  pessoa achar, e links e buscas usam o ID (§7.2);
 - `migrated_to` preenchido torna a entidade read-only (§7.1);
 - supersessão preenche `valid_to` e `authority: superseded` do anterior (§7.1);
 - evidências incompatíveis sobre o mesmo campo viram `conflicts`, nunca sobrescrita (§14).
@@ -39,7 +40,8 @@ def atualizar_item(fm: dict) -> bool:
     return True
 
 
-def atualizar_todas(repo: Path, gravar: bool = True, pular=lambda rel: False) -> list[str]:
+def atualizar_todas(repo: Path, gravar: bool = True, pular=lambda rel: False,
+                    renomear_ids: set[str] = frozenset()) -> list[str]:
     mudadas = []
     for path in todas(repo):
         if pular(path.relative_to(repo).as_posix()):
@@ -48,10 +50,17 @@ def atualizar_todas(repo: Path, gravar: bool = True, pular=lambda rel: False) ->
             fm, _ = yamlio.ler(path)
         except Exception:
             continue            # ilegível: o validador acusa, a migração não toca
+        # Nome só com o ID, mas com título para mostrar: veio do formato 1.
+        renomeia = (path.stem == fm.get("id") or fm.get("id") in renomear_ids) \
+            and path.stem != nome_base(fm)
         if atualizar_item(fm):
             if gravar:
                 yamlio.regravar_frontmatter(path, fm)
-            mudadas.append(path.stem)
+        elif not renomeia:
+            continue
+        if renomeia and gravar:
+            renomear(path, fm)
+        mudadas.append(ids.id_do_nome(path.name))
     return mudadas
 
 
@@ -63,19 +72,41 @@ def pasta_de(repo: Path, tipo: str, projeto: str | None = None) -> Path:
     return repo / ids.PASTAS[tipo]
 
 
+# Tipos que a pessoa procura pelo nome. Os do runtime ficam só com o ID.
+COM_TITULO = frozenset(t for t, pasta in ids.PASTAS.items() if not pasta.startswith("runtime/"))
+
+
+def sensivel(fm: dict) -> bool:
+    """O título não pode aparecer fora do arquivo: nome, commit e ledger (§7.2)."""
+    return (str(fm.get("sensitive") or "").lower() in ("true", "yes")
+            or fm.get("privacy") == "local_only")
+
+
+def nome_base(fm: dict) -> str:
+    """`ID--titulo`, ou só o ID (§7.2). Serve ao arquivo e à pasta de projeto."""
+    titulo = ("" if fm.get("type") not in COM_TITULO or sensivel(fm)
+              else ids.titulo_no_nome(str(fm.get("title") or "")))
+    return f"{fm['id']}--{titulo}" if titulo else str(fm["id"])
+
+
+def renomear(path: Path, fm: dict, base: str = "") -> Path:
+    """Leva o arquivo ao nome que o título pede; devolve onde ele ficou."""
+    alvo = path.with_name(f"{base or nome_base(fm)}.md")
+    if alvo == path or alvo.exists():
+        return path
+    path.rename(alvo)
+    return alvo
+
+
 def achar(repo: Path, entity_id: str) -> Path | None:
-    hits = [p for p in repo.rglob(f"{entity_id}.md") if ".git" not in p.parts]
-    return hits[0] if len(hits) == 1 else (hits[0] if hits else None)
+    hits = sorted(p for p in repo.rglob(f"{entity_id}*.md")
+                  if ".git" not in p.parts and ids.id_do_nome(p.name) == entity_id)
+    return hits[0] if hits else None
 
 
 def todas(repo: Path) -> list[Path]:
-    saida = []
-    for p in repo.rglob("*.md"):
-        if ".git" in p.parts or p.name in {"state.md", "README.md", "AGENTS.md", "CLAUDE.md"}:
-            continue
-        if ids.id_valido(p.stem):
-            saida.append(p)
-    return sorted(saida)
+    return sorted(p for p in repo.rglob("*.md")
+                  if ".git" not in p.parts and ids.id_do_nome(p.name))
 
 
 def _base(tipo: str, entity_id: str, ator: str, titulo: str) -> dict:
@@ -173,6 +204,8 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
             fm["privacy"] = valor
             if valor == "local_only":
                 fm["execution"] = "local"
+        elif chave == "sensitive":
+            fm["sensitive"] = valor == "yes"
         elif chave == "execution":
             fm["execution"] = valor
         elif chave == "authority":

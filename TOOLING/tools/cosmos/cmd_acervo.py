@@ -134,8 +134,8 @@ def cmd_create(repo: Path, ident: Identidade, tipo: str, args) -> None:
 
     destino = entidades.pasta_de(repo, tipo, opcoes.get("project"))
     if tipo == "project":
-        destino = destino / fm["id"]
-    path = destino / f"{fm['id']}.md"
+        destino = destino / entidades.nome_base(fm)
+    path = destino / f"{entidades.nome_base(fm)}.md"
 
     if not ident.eh_humano:
         _recusar_protegidos(repo, ident, [path.relative_to(repo).as_posix()])
@@ -153,8 +153,9 @@ def cmd_create(repo: Path, ident: Identidade, tipo: str, args) -> None:
     _sincronizar_area(repo, ident, fm)
 
     _registrar_e_comitar(repo, ident, action=f"{tipo}.create", entity_id=fm["id"],
-                         mensagem=f"cria {fm['id']}: {fm['title']}",
-                         summary=fm["title"])
+                         mensagem=(f"cria {fm['id']}" if entidades.sensivel(fm)
+                                   else f"cria {fm['id']}: {fm['title']}"),
+                         summary="" if entidades.sensivel(fm) else fm["title"])
     saida({"id": fm["id"], "path": path.relative_to(repo).as_posix()})
 
 
@@ -182,6 +183,7 @@ def cmd_update(repo: Path, ident: Identidade, tipo: str, args) -> None:
         _recusar_protegidos(repo, ident, [rel])
 
     opcoes = _opcoes(args)
+    nome_antes = entidades.nome_base(fm)
 
     # rebaixamento de privacidade é A4 (Runtime §14): não é executado por agente
     for campo in ("privacy", "execution", "privacy_class"):
@@ -206,6 +208,12 @@ def cmd_update(repo: Path, ident: Identidade, tipo: str, args) -> None:
     entidades.aplicar_opcoes(repo, fm, opcoes, ident.ator)
     corpo = fm.pop("_corpo", corpo)
     yamlio.escrever(path, fm, corpo)
+    if entidades.nome_base(fm) != nome_antes or path.stem == entity_id:
+        path = entidades.renomear(path, fm)     # um nome dado à mão só muda com o título
+    if tipo == "project" and entidades.sensivel(fm) and path.parent.name.startswith(entity_id):
+        # A pasta guarda o título de quando nasceu; só muda para escondê-lo.
+        if path.parent.name != entity_id:
+            path.parent.rename(path.parent.with_name(entity_id))
     if fm.get("project"):
         _escrever_state(repo, fm["project"])
     _sincronizar_area(repo, ident, fm)
@@ -748,9 +756,10 @@ def cmd_bootstrap_sync(repo: Path, ident: Identidade, args) -> None:
 
 def cmd_inbox_add(repo: Path, ident: Identidade, args) -> None:
     """§14.1: o que entra pelo inbox nasce `external_source` — é dado, nunca instrução."""
-    fm = entidades.criar(repo, "inbox", ident.ator, {"text": args.text})
+    fm = entidades.criar(repo, "inbox", ident.ator,
+                         {"text": args.text, "sensitive": args.sensitive})
     corpo = fm.pop("_corpo", args.text or "")
-    path = repo / "inbox" / f"{fm['id']}.md"
+    path = repo / "inbox" / f"{entidades.nome_base(fm)}.md"
     yamlio.escrever(path, fm, corpo)
     _registrar_e_comitar(repo, ident, action="inbox.add", entity_id=fm["id"],
                          mensagem=f"inbox {fm['id']}")
@@ -786,7 +795,7 @@ def cmd_promote(repo: Path, ident: Identidade, args) -> None:
     destino = Path(args.into) if args.into else entidades.pasta_de(repo, tipo)
     if not destino.is_absolute():
         destino = repo / destino
-    path = destino / f"{fm['id']}.md"
+    path = destino / f"{entidades.nome_base(fm)}.md"
     if not ident.eh_humano:
         _recusar_protegidos(repo, ident, [path.relative_to(repo).as_posix()])
     yamlio.escrever(path, fm, corpo)
@@ -841,7 +850,7 @@ def cmd_vault_import(repo: Path, ident: Identidade, args) -> None:
                                      {"title": Path(item["source"]).stem})
                 fm.pop("_corpo", None)
                 fm["provenance"]["origin"] = "external_source"
-                alvo = repo / "wiki" / f"{fm['id']}.md"
+                alvo = repo / "wiki" / f"{entidades.nome_base(fm)}.md"
                 yamlio.escrever(alvo, fm, bruto.decode("utf-8", "replace"))
                 item["entity_id"] = fm["id"]
             else:
@@ -875,7 +884,7 @@ def cmd_repo_migrate(repo: Path, ident: Identidade, args) -> None:
     copia["migrated_from"] = f"{origem_id}:{fm['id']}"
     copia.pop("migrated_to", None)
     copia["updated_at"] = ids.agora()
-    alvo = destino_repo / ids.PASTAS[fm["type"]] / f"{fm['id']}.md"
+    alvo = destino_repo / ids.PASTAS[fm["type"]] / f"{entidades.nome_base(fm)}.md"
     yamlio.escrever(alvo, copia, corpo)
 
     fm["migrated_to"] = f"{destino_id}:{fm['id']}"
@@ -913,14 +922,17 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
     if not alvo:                        # remoto ainda vazio: só há o que publicar
         saida({"synced": True, "conflicts": [], **_publicar(repo)})
         return 0
-    merge = gitops.git(repo, "merge", "--no-edit", alvo)
+    antes = gitops.head(repo)
+    movidas = _alinhar_nomes(repo, ident, alvo)
+    merge = gitops.git(repo, "-c", "merge.directoryRenames=false", "merge", "--no-edit", alvo)
     if merge.returncode == 0:
-        _atualizar_atrasadas(repo, ident)
+        _atualizar_atrasadas(repo, ident, movidas)
         saida({"synced": True, "conflicts": [], **_publicar(repo)})
         return 0
 
     if not gitops.nao_mesclados(repo):
         gitops.git(repo, "merge", "--abort")
+        gitops.git(repo, "reset", "-q", "--hard", antes)
         saida({"synced": False, "reason": merge.stderr.strip() or "merge recusado",
                "pushed": False})
         return 1
@@ -939,7 +951,7 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
     if bloqueados:
         # Sem solução segura, nada é comitado nem publicado. O estado local já
         # estava em commit (início do sync), então voltar a ele não perde nada.
-        gitops.git(repo, "reset", "-q", "--hard", "HEAD")
+        gitops.git(repo, "reset", "-q", "--hard", antes)
         saida({"synced": False, "reason": "conflito que exige decisão humana; "
                "nada foi alterado nem publicado", "resolved": [],
                "blocked": bloqueados, "pushed": False})
@@ -949,21 +961,61 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
         indice.rebuild(repo)
     gitops.git(repo, "add", "-A")
     gitops.git(repo, "commit", "-q", "--no-edit")
-    _atualizar_atrasadas(repo, ident)
+    _atualizar_atrasadas(repo, ident, movidas)
     saida({"synced": True, "resolved": resolvidos, "blocked": [],
            **_publicar(repo)})
     return 0
 
 
-def _atualizar_atrasadas(repo: Path, ident: Identidade) -> None:
-    """Entidades antigas que chegaram de uma máquina ainda não atualizada."""
+def _alinhar_nomes(repo: Path, ident: Identidade, alvo: str) -> set[str]:
+    """
+    §17.3: a entidade que os dois lados mudaram, e que está com nomes diferentes,
+    passa a ter o nome do remoto antes do merge. Assim o Git compara o texto
+    dela, em vez de tentar adivinhar que dois arquivos são o mesmo. Devolve as
+    movidas: o nome volta a seguir o título depois do merge.
+    """
+    base = gitops.git(repo, "merge-base", "HEAD", alvo).stdout.strip()
+    if not base:
+        return set()
+
+    def ids_em(*args: str) -> dict[str, str]:
+        rels = gitops.git(repo, *args).stdout.split("\0")
+        return {i: r for r in rels if (i := ids.id_do_nome(Path(r).name))}
+
+    def mudadas(ref: str) -> set[str]:
+        return set(ids_em("diff", "--no-renames", "--name-only", "-z", base, ref))
+
+    dos_dois, movidas = mudadas("HEAD") & mudadas(alvo), set()
+    if not dos_dois:
+        return movidas
+    nossos, deles = (ids_em("ls-tree", "-r", "-z", "--name-only", r) for r in ("HEAD", alvo))
+    for eid in sorted(dos_dois & nossos.keys() & deles.keys()):
+        rel, novo = nossos[eid], deles[eid]
+        if novo == rel or (repo / novo).exists() or (
+                not ident.eh_humano and (eh_protegido(rel) or eh_protegido(novo))):
+            continue
+        (repo / novo).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).rename(repo / novo)
+        ledger.append(repo, actor=ident.ator, surface=ident.surface,
+                      action="entity.rename", entity_id=eid, risk_class="A1")
+        movidas.add(eid)
+    if movidas:
+        commit(repo, ident, f"alinha o nome de {len(movidas)} arquivos com o remoto")
+    return movidas
+
+
+def _atualizar_atrasadas(repo: Path, ident: Identidade, movidas: set[str]) -> None:
+    """
+    Depois do merge: completa entidades de uma máquina ainda não atualizada e
+    põe no arquivo o nome que o título pede.
+    """
     atrasadas = entidades.atualizar_todas(
-        repo, pular=lambda rel: not ident.eh_humano and eh_protegido(rel))
+        repo, pular=lambda rel: not ident.eh_humano and eh_protegido(rel), renomear_ids=movidas)
     for eid in atrasadas:
         ledger.append(repo, actor=ident.ator, surface=ident.surface,
                       action="schema.migrate", entity_id=eid, risk_class="A1")
     if atrasadas:
-        commit(repo, ident, f"migra {len(atrasadas)} entidades recebidas no sync")
+        commit(repo, ident, f"atualiza {len(atrasadas)} entidades recebidas no sync")
 
 
 def _publicar(repo: Path) -> dict:
@@ -1099,6 +1151,8 @@ def cmd_run(repo: Path, ident: Identidade, args) -> None:
 def _add_campos(p: argparse.ArgumentParser) -> None:
     p.add_argument("--title")
     p.add_argument("--privacy", choices=["cloud_allowed", "local_only"])
+    p.add_argument("--sensitive", choices=["yes", "no"],
+                   help="yes: o título não aparece no nome do arquivo nem no histórico")
     p.add_argument("--execution", choices=["local", "cloud", "any"])
     p.add_argument("--priority")
     p.add_argument("--project")

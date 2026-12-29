@@ -1,6 +1,6 @@
 # Acervo — especificação
 
-**Versão:** 1.0
+**Versão:** 1.1
 **Idioma normativo:** PT-BR
 **Documentos irmãos:** [Runtime](runtime.md) · [Integração com o Claude Code](integracao-claude-code.md)
 
@@ -114,7 +114,7 @@ cosmos-<classe>/
 ├── areas/                 # PARA: áreas de responsabilidade contínua
 ├── resources/             # PARA: recursos
 ├── projects/              # PRJ + subpastas por projeto
-│   └── PRJ-.../
+│   └── PRJ-...--titulo/
 │       ├── state.md       # Project State (§9)
 │       ├── tasks/         # TSK do projeto
 │       ├── decisions/     # DEC do projeto
@@ -292,8 +292,16 @@ Uma entidade com `migrated_to` preenchido é **read-only**: o validador rejeita 
 - `AAAAMMDD`: data de criação em UTC;
 - `XXXXXX`: 6 caracteres aleatórios do alfabeto `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (sem 0/O/1/I), espaço de ~10⁹;
 - gerado localmente, sem alocador central; colisão no mesmo dia e tipo é desprezível (< 10⁻⁴/ano a 100 entidades/dia) e ainda assim detectada pelo validador;
-- IDs são imutáveis e nunca reutilizados; alterar título não altera ID (AT-03);
-- nome do arquivo = ID + `.md`.
+- IDs são imutáveis e nunca reutilizados; alterar título não altera ID (AT-03).
+
+**Nome do arquivo.** `<ID>--<titulo>.md`, como `NTE-20260918-K7M2QX--dormir-cedo-melhora-o-treino.md`. O ID vem primeiro: a pasta ordena por tipo e data, e o título serve para a pessoa achar o arquivo.
+
+- **Só o ID identifica.** Links, relações e buscas usam o ID e **MUST** ignorar o que vem depois de `--`. `[[<ID>]]`, `[[<ID>|rótulo]]` e `[[<ID>--<titulo>]]` são o mesmo link.
+- `<titulo>`: minúsculas sem acento, algarismos e hífens, no máximo 50 caracteres, cortado entre palavras. Título sem letras latinas dá um nome só com o ID.
+- Mudar o título pela CLI muda o nome do arquivo. Um nome que a pessoa deu à mão, começando pelo ID, fica até a próxima mudança de título.
+- A pasta de projeto usa a mesma forma, mas guarda o título de quando nasceu: outra máquina pode estar criando arquivos nela.
+- Entidades de `runtime/` ficam só com o ID.
+- **Item sensível** (`sensitive: true` ou `privacy: local_only`) fica só com o ID, e o título não entra na mensagem do commit nem no ledger. Marcar depois esconde o nome atual, mas não apaga o que o histórico do Git já guardou. O título continua dentro do arquivo: isto não é controle de acesso (§4).
 
 **Restrições de sistema de arquivos.** O esquema de IDs é compatível com sistemas de arquivos **insensíveis a maiúsculas** por construção: o alfabeto é `[A-Z0-9]` sem minúsculas, logo dois IDs distintos nunca colidem ao serem comparados sem diferenciar caso. Isto não é acidente e **MUST** ser preservado por qualquer extensão do esquema — acrescentar minúsculas tornaria `TSK-…-ABCDEF` e `TSK-…-abcdef` o mesmo arquivo no Windows e no macOS, e entidades diferentes no Linux.
 
@@ -849,7 +857,7 @@ Git é o ledger de conteúdo: `git log` de uma entidade reconstrói seu históri
 
 ### 17.3 Conflitos de merge
 
-Como cada entidade é um arquivo próprio com ID único, conflitos só ocorrem em edição concorrente da **mesma** entidade. Regra geral: `updated_at` mais recente vence para campos escalares; listas são unidas; o perdedor é registrado em `conflicts`. Views derivadas nunca são mescladas — são regeneradas.
+Como cada entidade é um arquivo próprio com ID único, conflitos só ocorrem em edição concorrente da **mesma** entidade. Regra geral: `updated_at` mais recente vence para campos escalares; listas são unidas; o perdedor é registrado em `conflicts`. Views derivadas nunca são mescladas — são regeneradas. Se os dois lados mudaram uma entidade e ela está com nomes de arquivo diferentes (§7.2), `cosmos sync` adota o nome do remoto antes de mesclar e, depois, volta a pôr o que o título pede.
 
 **Precedência de regras de conflito** (da mais específica para a mais geral; a primeira que se aplica decide):
 
@@ -974,7 +982,7 @@ Todo repositório declara em `metadata/tooling.yaml` um inteiro, `format_version
 
 **Cérebro mais novo que a ferramenta.** Só leitura. A ferramenta **MUST NOT** escrever num formato que não conhece.
 
-**Várias máquinas.** As ferramentas viajam no repositório: a máquina atrasada as recebe no `cosmos sync`, que também completa entidades antigas que ela tenha criado.
+**Várias máquinas.** As ferramentas viajam no repositório: a máquina atrasada as recebe no `cosmos sync`, que também completa entidades antigas que ela tenha criado. Se a máquina atrasada reescreveu uma nota que o upgrade renomeou, o sync dela **MAY** recusar sem alterar nada; rodar o upgrade também nela resolve.
 
 ## 19. Views e índices
 

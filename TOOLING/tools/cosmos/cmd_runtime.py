@@ -698,7 +698,7 @@ def cmd_delegate(repo: Path, ident: Identidade, args) -> None:
     sub["parent_task"] = args.task
     sub["privacy"] = origem.get("privacy", "cloud_allowed")
     sub["execution"] = origem.get("execution", "any")
-    yamlio.escrever(repo / "tasks" / f"{sub['id']}.md", sub, "")
+    yamlio.escrever(repo / "tasks" / f"{entidades.nome_base(sub)}.md", sub, "")
 
     hnd = entidades.criar(repo, "handoff", _ator(ident),
                           {"title": f"Handoff para {args.to}"})

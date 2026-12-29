@@ -201,8 +201,8 @@ GUARD_CASES = [
 
 
 def find_entity(repo: Path, entity_id: str) -> Path:
-    """Acervo §7.2: nome do arquivo = ID + .md."""
-    hits = list(repo.rglob(f"{entity_id}.md"))
+    """Acervo §7.2: o nome do arquivo é o ID, seguido ou não do título."""
+    hits = [*repo.rglob(f"{entity_id}.md"), *repo.rglob(f"{entity_id}--*.md")]
     if not hits:
         raise AssertionError(f"entidade {entity_id} não encontrada em {repo}")
     if len(hits) > 1:
