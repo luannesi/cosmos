@@ -1,0 +1,10 @@
+# GUIDES
+
+| Arquivo | Leia se |
+|---|---|
+| [ux-first.md](./ux-first.md) | quer entender a filosofia de uso |
+| [personalizacao.md](./personalizacao.md) | quer adaptar o cérebro ao seu jeito |
+| [atualizar-cerebro.md](./atualizar-cerebro.md) | baixou um kit novo e quer levá-lo ao seu cérebro |
+| [troubleshooting.md](./troubleshooting.md) | algo não funcionou |
+
+Para instalar, veja [BOOTSTRAP/COMECE_AQUI.md](../BOOTSTRAP/COMECE_AQUI.md).

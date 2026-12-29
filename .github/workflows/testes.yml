@@ -1,0 +1,57 @@
+name: Testes
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Testes (Linux, Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]   # a mínima suportada e uma recente
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r TOOLING/requirements.txt pytest-xdist==3.6.1
+      - name: Unidade
+        run: python -m pytest TOOLING/tests -q
+      - name: Aceitação
+        working-directory: at-suite
+        run: >
+          python -m pytest -q -n auto
+          --cosmos-bin="$GITHUB_WORKSPACE/TOOLING/bin/cosmos"
+          --episodic-bin="$GITHUB_WORKSPACE/TOOLING/bin/episodic-ref"
+
+  windows:
+    name: Testes (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      # `py -3` em tudo: é o interpretador que cosmos.cmd escolhe.
+      - run: py -3 --version
+      - run: py -3 -m pip install -r TOOLING/requirements.txt pytest-xdist==3.6.1
+      - name: Unidade
+        run: py -3 -m pytest TOOLING/tests -q
+      - name: Aceitação
+        working-directory: at-suite
+        run: >
+          py -3 -m pytest -q -n auto
+          --cosmos-bin="$env:GITHUB_WORKSPACE\TOOLING\bin\cosmos.cmd"

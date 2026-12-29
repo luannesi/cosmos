@@ -1,0 +1,32 @@
+# Perguntas da entrevista pessoal (BOOTSTRAP/INSTALAR.md, parte 4).
+# `modo: curto` entra nos dois modos; as outras, só no completo.
+# `registro` diz o que criar com a resposta.
+perguntas:
+  - id: papel
+    modo: curto
+    texto: O que você faz hoje, e o que está ocupando mais a sua atenção?
+    registro: nota
+  - id: retomar
+    modo: curto
+    texto: Que informação você vive procurando, ou tendo de explicar de novo?
+    registro: uma nota por assunto
+  - id: primeira_captura
+    modo: curto
+    texto: Tem algo na sua cabeça agora que você não quer esquecer?
+    registro: inbox
+
+  - id: projetos
+    texto: O que você quer terminar nos próximos meses? Tem prazo?
+    registro: um projeto por item, na área certa
+  - id: decisoes_tomadas
+    texto: Que decisão recente você não quer rediscutir? Qual foi o motivo?
+    registro: decisão com status decided
+  - id: decisoes_abertas
+    texto: O que você ainda precisa decidir?
+    registro: decisão, sem status (nasce proposed)
+  - id: aprendendo
+    texto: O que você está estudando ou quer entender melhor?
+    registro: uma nota por assunto
+  - id: preferencias
+    texto: Como prefere que eu trabalhe com você? Respostas curtas, perguntas antes de agir, algo a evitar?
+    registro: nota

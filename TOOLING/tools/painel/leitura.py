@@ -1,0 +1,444 @@
+"""
+Leitura do cérebro para o painel.
+
+Só lê. Cada arquivo é interpretado uma vez e guardado em memória enquanto não
+mudar, então a página pode perguntar "mudou algo?" a cada poucos segundos sem
+reler o cérebro inteiro. Nada é gravado em disco: o painel não tem estado que
+precise migrar quando a especificação evoluir.
+
+Campo desconhecido é ignorado e campo ausente tem padrão, para que o painel
+continue abrindo cérebros de formatos vizinhos.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import hashlib
+import math
+import os
+import re
+import threading
+import unicodedata
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from ..cosmos import gitops, ids, ledger, saude, yamlio
+
+DIAS_PARADO = 90
+DIAS_INBOX = 7
+
+# Pastas de topo que não guardam conteúdo da pessoa.
+FORA = {"tools", "bin", "indexes", "graph", "reports", "workflows", "metadata", "audit"}
+ORDEM_LIDA = {"approvals", "automations"}
+
+ENCERRADO = {"done", "cancelled", "canceled", "archived", "closed", "resolved", "completed",
+             "superseded", "delivered", "accepted", "rejected", "approved", "verified",
+             "expired", "abandoned", "materialized", "decided"}
+COM_PRAZO = {"task", "project", "milestone", "deadline", "deliverable"}
+PRIORIDADE = {"critical": 0, "urgent": 0, "high": 1, "normal": 2, "medium": 2, "low": 3}
+GRUPOS = ["atrasado", "hoje", "aprovacao", "tarefa", "inbox", "decisao", "rascunho"]
+
+_ID = re.compile(r"\b[A-Z]{2,4}-\d{8}-[" + ids.ALFABETO + r"]{6}\b")
+_PALAVRA = re.compile(r"[^\W\d_]{4,}")
+_COMUNS = set("""para como mais quando onde sobre entre cada pela pelo pelas pelos essa esse esta
+este isso isto aquilo tambem muito muita muitos muitas porque ainda depois antes sempre nunca
+outro outra outros outras mesmo mesma seja serem fazer feito tenho temos tinha foram sera estao
+estou voce voces nossa nosso minha minhas meus suas seus dela dele deles delas qual quais apenas
+todo toda todos todas algo alguma algum hoje with that this from have will your""".split())
+
+
+def dobrar(texto: str) -> str:
+    """Sem acento e em minúsculas, com UM caractere por caractere: os índices batem com o original."""
+    saida = []
+    for c in texto:
+        base = unicodedata.normalize("NFKD", c)[:1].lower()[:1]
+        saida.append(base or c)
+    return "".join(saida)
+
+
+def _data(valor) -> str:
+    """Data ISO, ou vazio. O YAML pode devolver texto, `date` ou `datetime`."""
+    texto = str(valor or "").strip().replace("Z", "+00:00")
+    if not texto:
+        return ""
+    try:
+        return _dt.datetime.fromisoformat(texto).isoformat()
+    except ValueError:
+        return ""
+
+
+def _dia_local(iso: str) -> str:
+    """O dia no fuso desta máquina: um prazo sem hora já é o próprio dia."""
+    if len(iso) < 10:
+        return ""
+    quando = _dt.datetime.fromisoformat(iso)
+    return (quando.astimezone() if quando.tzinfo else quando).date().isoformat()
+
+
+def _lista(valor) -> list:
+    if valor in (None, ""):
+        return []
+    return valor if isinstance(valor, list) else [valor]
+
+
+class Leitor:
+    def __init__(self, repo: Path):
+        self.repo = repo.resolve()
+        self._arquivos: dict[str, tuple] = {}      # rel -> (marca, dados)
+        self._trava = threading.RLock()
+        self._versao = ""
+        self._estado: dict = {}
+
+    # ---------------------------------------------------------------- arquivos
+
+    def _caminhos(self):
+        for raiz, pastas, nomes in os.walk(self.repo):
+            rel = Path(raiz).relative_to(self.repo).parts
+            pastas[:] = sorted(p for p in pastas if not p.startswith(".") and p != "node_modules"
+                               and not (not rel and p in FORA)
+                               and not (rel == ("runtime",) and p not in ORDEM_LIDA))
+            eh_area = len(rel) == 2 and rel[0] == "areas"
+            for nome in sorted(nomes):
+                if nome.endswith(".md") and (ids.id_valido(nome[:-3])
+                                             or (eh_area and nome == "state.md")):
+                    yield Path(raiz) / nome
+
+    def atualizar(self) -> str:
+        """Relê só o que mudou e devolve a versão do conjunto."""
+        with self._trava:
+            vistos = {}
+            for path in self._caminhos():
+                rel = path.relative_to(self.repo).as_posix()
+                try:
+                    st = path.stat()
+                    marca = (st.st_mtime_ns, st.st_size)
+                    antes = self._arquivos.get(rel)
+                    vistos[rel] = antes if antes and antes[0] == marca else (marca, self._ler(path))
+                except FileNotFoundError:
+                    continue        # removido durante a varredura
+            pausado = (self.repo / "runtime" / "PAUSED").exists()
+            h = hashlib.sha256(f"{_dt.date.today()}|{pausado}".encode())
+            for rel, (marca, _) in vistos.items():
+                h.update(f"{rel}|{marca}".encode())
+            versao = h.hexdigest()[:16]
+            if versao != self._versao:
+                self._arquivos, self._versao = vistos, versao
+                self._estado = self._montar(pausado)
+            return versao
+
+    @staticmethod
+    def _ler(path: Path) -> dict:
+        try:
+            fm, corpo = yamlio.ler(path)
+            if not isinstance(fm, dict):
+                raise ValueError("cabeçalho não é uma lista de campos")
+            return {"fm": fm, "corpo": corpo}
+        except FileNotFoundError:
+            raise
+        except Exception as exc:
+            return {"erro": str(exc).splitlines()[0][:200] if str(exc) else type(exc).__name__}
+
+    # ------------------------------------------------------------------ estado
+
+    def estado(self) -> dict:
+        with self._trava:
+            self.atualizar()
+            return self._estado
+
+    def _montar(self, pausado: bool) -> dict:
+        hoje = _dt.date.today()
+        areas, itens, ilegiveis = {}, {}, []
+        crus: dict[str, dict] = {}
+        for rel, (_, dados) in self._arquivos.items():
+            if "erro" in dados:
+                ilegiveis.append({"caminho": rel, "motivo": dados["erro"]})
+                continue
+            fm = dados["fm"]
+            if rel.endswith("/state.md"):
+                slug = rel.split("/")[1]
+                areas[slug] = {"slug": slug, "titulo": str(fm.get("title") or slug),
+                               "narrativa": str(fm.get("narrative") or ""), "declarada": True}
+                continue
+            eid = Path(rel).stem
+            crus[eid] = dados
+            tipo = str(fm.get("type") or ids.tipo_de(eid) or "")
+            itens[eid] = {
+                "id": eid, "tipo": tipo, "titulo": str(fm.get("title") or eid),
+                "situacao": str(fm.get("status") or ""),
+                "autoridade": str(fm.get("authority") or ""),
+                "prioridade": str(fm.get("priority") or ""),
+                "projeto": str(fm.get("project") or ""),
+                "area": str(fm.get("area") or ""),
+                "prazo": _dia_local(_data(fm.get("due_date"))),
+                "criado": _data(fm.get("created_at")),
+                "atualizado": _data(fm.get("updated_at")) or _data(fm.get("created_at")),
+                "caminho": rel,
+                "arquivado": rel.startswith("archive/") or bool(fm.get("migrated_to")),
+                "local": fm.get("privacy") == "local_only",
+                "conflito": fm.get("has_conflict") is True,
+                "no_mapa": not rel.startswith("runtime/"),
+            }
+
+        for it in itens.values():       # área herdada do projeto, como em `areas.da_entidade`
+            if not it["area"] and it["projeto"] in itens:
+                it["area"] = itens[it["projeto"]]["area"]
+            if it["area"] and it["area"] not in areas:
+                areas[it["area"]] = {"slug": it["area"], "titulo": it["area"],
+                                     "narrativa": "", "declarada": False}
+
+        ligacoes, quebradas, aproveitados = self._ligar(itens, crus)
+        for it in itens.values():
+            self._classificar(it, hoje, aproveitados)
+
+        return {
+            "versao": self._versao, "cerebro": self.repo.name, "hoje": hoje.isoformat(),
+            "pausado": pausado, "dias_parado": DIAS_PARADO,
+            "areas": sorted(areas.values(), key=lambda a: dobrar(a["titulo"])),
+            "itens": list(itens.values()), "ligacoes": ligacoes,
+            "quebradas": quebradas, "ilegiveis": ilegiveis,
+        }
+
+    @staticmethod
+    def _ligar(itens: dict, crus: dict):
+        ligacoes, quebradas, aproveitados = {}, [], set()
+
+        def ligar(de: str, para, tipo: str) -> None:
+            para = str(para or "").strip()
+            if not ids.id_valido(para) or para == de:
+                return
+            if para not in itens:
+                # RUN, SES e HND existem, só não são mostrados aqui.
+                if ids.tipo_de(para) not in ("run", "session", "handoff", "event"):
+                    quebradas.append({"de": de, "para": para})
+                return
+            ligacoes.setdefault((de, para), tipo)
+
+        for eid, dados in crus.items():
+            fm = dados["fm"]
+            ligar(eid, fm.get("project"), "projeto")
+            ligar(eid, fm.get("parent_task"), "projeto")
+            for r in _lista(fm.get("relations")):
+                if isinstance(r, dict):
+                    ligar(eid, r.get("target"), str(r.get("predicate") or "relacao"))
+            prov = fm.get("provenance")
+            for ref in _lista(prov.get("source_refs") if isinstance(prov, dict) else None):
+                ligar(eid, ref, "fonte")
+                aproveitados.add(str(ref))
+            for alvo in dict.fromkeys(_ID.findall(dados["corpo"])):
+                ligar(eid, alvo, "cita")
+        unicas = {(q["de"], q["para"]): q for q in quebradas}
+        return ([{"de": a, "para": b, "tipo": t} for (a, b), t in ligacoes.items()],
+                list(unicas.values()), aproveitados)
+
+    @staticmethod
+    def _classificar(it: dict, hoje: _dt.date, aproveitados: set) -> None:
+        """Onde o item entra em "o que está aberto" e se está parado."""
+        fechado = (it["arquivado"] or it["situacao"] in ENCERRADO
+                   or it["autoridade"] in ("superseded", "historical"))
+        grupo = ""
+        if not fechado:
+            prazo, tipo = it["prazo"], it["tipo"]
+            if tipo in COM_PRAZO and prazo and prazo < hoje.isoformat():
+                grupo = "atrasado"
+            elif tipo in COM_PRAZO and prazo == hoje.isoformat():
+                grupo = "hoje"
+            elif tipo == "approval" and it["situacao"] == "pending":
+                grupo = "aprovacao"
+            elif tipo == "task":
+                grupo = "tarefa"
+            elif tipo == "inbox" and it["id"] not in aproveitados:
+                grupo = "inbox"         # citado como fonte = já virou outra coisa
+            elif tipo == "decision" and it["situacao"] == "proposed":
+                grupo = "decisao"
+            elif tipo == "note" and it["autoridade"] == "draft":
+                grupo = "rascunho"
+        it["grupo"] = grupo
+        it["ordem"] = PRIORIDADE.get(it["prioridade"], 2)
+        dia = _dia_local(it["atualizado"])
+        it["dia"] = dia
+        dias = (hoje - _dt.date.fromisoformat(dia)).days if dia else 0
+        it["parado"] = not fechado and dias > DIAS_PARADO
+
+    # ------------------------------------------------------------ item e busca
+
+    def item(self, eid: str) -> dict | None:
+        with self._trava:
+            self.atualizar()
+            it = next((i for i in self._estado["itens"] if i["id"] == eid), None)
+            if not it:
+                return None
+            dados = self._arquivos[it["caminho"]][1]
+            return {**it, "corpo": dados["corpo"],
+                    "motivo_bloqueio": str(dados["fm"].get("blocked_reason") or "")}
+
+    def caminho(self, eid: str) -> Path | None:
+        it = self.item(eid)
+        return self.repo / it["caminho"] if it else None
+
+    def buscar(self, consulta: str) -> list[dict]:
+        """Título e conteúdo, sem diferenciar acento; todas as palavras têm de aparecer."""
+        termos = dobrar(consulta).split()
+        if not termos:
+            return []
+        achados = []
+        with self._trava:
+            self.atualizar()
+            for it in self._estado["itens"]:
+                dados = self._arquivos[it["caminho"]][1]
+                if "busca" not in dados:
+                    corpo = " ".join(re.sub(r"[*#`>]+", " ", dados["corpo"]).split())
+                    dados["busca"] = (dobrar(it["titulo"] + " " + it["id"]), dobrar(corpo), corpo)
+                titulo, dobrado, corpo = dados["busca"]
+                if not all(t in titulo or t in dobrado for t in termos):
+                    continue
+                pos = min((p for p in (dobrado.find(t) for t in termos) if p >= 0), default=-1)
+                trecho = ""
+                if pos >= 0:
+                    ini = max(0, pos - 40)
+                    trecho = ("…" if ini else "") + corpo[ini:pos + 100].strip()
+                    trecho += "…" if pos + 100 < len(corpo) else ""
+                achados.append((-sum(t in titulo for t in termos), it["id"], trecho))
+        return [{"id": eid, "trecho": trecho} for _, eid, trecho in sorted(achados)]
+
+    # ------------------------------------------------------------------- saúde
+
+    def saude(self) -> dict:
+        with self._trava:
+            est = self.estado()
+            sugestoes = self._sugerir(est)
+        return {"verificacoes": self._verificar(est), "areas": self._por_area(est),
+                "sugestoes": sugestoes, "sistema": self._sistema(est)}
+
+    def _verificar(self, est: dict) -> list[dict]:
+        itens = est["itens"]
+        ligados = {x for l in est["ligacoes"] for x in (l["de"], l["para"])}
+        limite = (_dt.date.today() - _dt.timedelta(days=DIAS_INBOX)).isoformat()
+        saida = []
+
+        def ver(titulo: str, achados: list, detalhe: str, certo: str, grave: bool = False) -> None:
+            estado = "ok" if not achados else ("problema" if grave else "atencao")
+            saida.append({"titulo": titulo, "estado": estado,
+                          "detalhe": detalhe.format(n=len(achados)) if achados else certo,
+                          "itens": [a for a in achados if isinstance(a, str)][:50],
+                          "linhas": [a["linha"] for a in achados if isinstance(a, dict)][:50]})
+
+        ver("Arquivos legíveis", [{"linha": f"{i['caminho']}: {i['motivo']}"} for i in est["ilegiveis"]],
+            "{n} com cabeçalho que não abre: corrija ou restaure pelo Git",
+            "Todos os arquivos abrem", True)
+        ver("Conflitos", [i["id"] for i in itens if i["conflito"]],
+            "{n} com versões em desacordo: resolva com cosmos conflict resolve", "Nenhum conflito", True)
+        ver("Ligações", [q["de"] for q in est["quebradas"]],
+            "{n} apontam para algo que não existe", "Nenhuma ligação quebrada", True)
+        ver("Prazos", [i["id"] for i in itens if i["grupo"] == "atrasado"],
+            "{n} com prazo vencido", "Nada atrasado")
+        ver("Caixa de entrada", [i["id"] for i in itens if i["grupo"] == "inbox"
+                                 and _dia_local(i["criado"]) < limite],
+            f"{{n}} esperando há mais de {DIAS_INBOX} dias: use /triagem", "Triagem em dia")
+        ver("Notas soltas", [i["id"] for i in itens if i["tipo"] == "note" and i["id"] not in ligados
+                             and not i["arquivado"]],
+            "{n} sem ligação com outra coisa", "Todas as notas estão ligadas")
+        ver("Áreas da vida", [i["id"] for i in itens if i["tipo"] in ("task", "project")
+                              and not i["area"] and not i["arquivado"]
+                              and i["situacao"] not in ENCERRADO],
+            "Sem área entre tarefas e projetos: {n}", "Tarefas e projetos têm área")
+        return saida
+
+    @staticmethod
+    def _por_area(est: dict) -> list[dict]:
+        linhas = {a["slug"]: {"slug": a["slug"], "titulo": a["titulo"], "itens": 0, "abertos": 0,
+                              "atrasados": 0, "ultimo": ""} for a in est["areas"]}
+        for it in est["itens"]:
+            linha = linhas.get(it["area"])
+            if not linha or it["arquivado"]:
+                continue
+            linha["itens"] += 1
+            linha["abertos"] += bool(it["grupo"])
+            linha["atrasados"] += it["grupo"] == "atrasado"
+            linha["ultimo"] = max(linha["ultimo"], it["dia"])
+        return list(linhas.values())
+
+    def _sugerir(self, est: dict, limite: int = 8, minimo: float = 0.14) -> list[dict]:
+        """Pares que falam do mesmo assunto e ainda não se ligam (cosseno de TF-IDF)."""
+        textos, forma = {}, {}
+        for it in est["itens"]:
+            if it["arquivado"] or it["tipo"] not in ("note", "source", "decision", "project",
+                                                     "meeting", "inbox"):
+                continue
+            corpo = _ID.sub(" ", self._arquivos[it["caminho"]][1]["corpo"])
+            conta = Counter()
+            for palavra in _PALAVRA.findall(f"{it['titulo']} {it['titulo']} {corpo}"):
+                chave = dobrar(palavra)
+                if chave not in _COMUNS:
+                    conta[chave] += 1
+                    forma.setdefault(chave, palavra.lower())
+            textos[it["id"]] = conta
+        n = len(textos)
+        df = Counter(t for c in textos.values() for t in c)
+        # Termo raro demais não liga nada; comum demais liga tudo (e custaria n² pares).
+        util = {t: math.log(n / d) for t, d in df.items() if 2 <= d <= max(3, min(60, n // 4))}
+        vetores, onde = {}, defaultdict(list)
+        for eid, conta in textos.items():
+            todos = {t: (1 + math.log(f)) * math.log(1 + n / df[t]) for t, f in conta.items()}
+            norma = math.sqrt(sum(p * p for p in todos.values())) or 1
+            vetores[eid] = {t: p / norma for t, p in todos.items() if t in util}
+            for t in vetores[eid]:
+                onde[t].append(eid)
+        ja = {frozenset((l["de"], l["para"])) for l in est["ligacoes"]}
+        pares: dict[tuple, float] = defaultdict(float)
+        comuns: dict[tuple, list] = defaultdict(list)
+        for t, donos in onde.items():
+            for i, a in enumerate(donos):
+                for b in donos[i + 1:]:
+                    peso = vetores[a][t] * vetores[b][t]
+                    pares[a, b] += peso
+                    comuns[a, b].append((peso, t))
+        bons = sorted(((p, k) for k, p in pares.items()
+                       if p >= minimo and len(comuns[k]) >= 2 and frozenset(k) not in ja),
+                      key=lambda x: (-x[0], x[1]))
+        return [{"de": a, "para": b,
+                 "termos": [forma[t] for _, t in sorted(comuns[a, b], reverse=True)[:3]]}
+                for _, (a, b) in bons[:limite]]
+
+    def _sistema(self, est: dict) -> list[dict]:
+        """Só afirma o que foi verificado agora nesta máquina."""
+        repo, linhas = self.repo, []
+
+        def linha(titulo: str, estado: str, detalhe: str) -> None:
+            linhas.append({"titulo": titulo, "estado": estado, "detalhe": detalhe})
+
+        ferramentas = saude.avaliar(repo)
+        ruins = [c["detail"] for c in ferramentas["checks"] if c.get("status") != "ok"]
+        linha("Ferramentas do cérebro", "ok" if ferramentas["status"] == "ok" else "problema",
+              "; ".join(ruins) or f"Versão {ferramentas['running_tag']}")
+
+        if est["pausado"]:
+            linha("Agentes", "atencao", "Pausados: retome com cosmos resume")
+        else:
+            autos = [i for i in est["itens"] if i["tipo"] == "automation"]
+            ligadas = sum(self._arquivos[i["caminho"]][1]["fm"].get("enabled") is True for i in autos)
+            linha("Agentes", "ok", f"Não pausados; {ligadas} de {len(autos)} automações ligadas")
+
+        mudancas = gitops.git(repo, "--no-optional-locks", "status", "--porcelain")
+        if mudancas.returncode != 0:
+            linha("Histórico", "problema", "O Git não respondeu nesta pasta")
+        else:
+            n = len(mudancas.stdout.splitlines())
+            linha("Histórico", "atencao" if n else "ok",
+                  f"Arquivos por gravar: {n}. Use cosmos commit" if n else "Tudo gravado no Git")
+            if not gitops.git(repo, "remote").stdout.strip():
+                linha("Cópia fora deste computador", "atencao", "Sem repositório remoto configurado")
+            else:
+                p = gitops.git(repo, "rev-list", "--count", "@{upstream}..HEAD")
+                if p.returncode != 0:
+                    linha("Cópia fora deste computador", "atencao", "Esta versão nunca foi publicada")
+                else:
+                    k = int(p.stdout.strip() or 0)
+                    linha("Cópia fora deste computador", "atencao" if k else "ok",
+                          f"Gravações por publicar: {k}. Use cosmos sync" if k
+                          else "Publicada, até a última sincronização")
+
+        eventos = ledger.ler(repo, ordenado=True)
+        if eventos:
+            linha("Última atividade", "ok",
+                  f"{eventos[-1].get('action', '')} por {eventos[-1].get('actor', '')}, "
+                  f"{_dia_local(_data(eventos[-1].get('ts')))}")
+        return linhas
