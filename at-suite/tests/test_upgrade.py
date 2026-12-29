@@ -292,7 +292,7 @@ def test_nota_reescrita_no_formato_1_nao_se_perde(formato_1, cosmos_bin, tmp_pat
     subprocess.run(["git", "clone", "-q", str(remoto), str(outro)], check=True)
     velha = CLI(str(outro / "bin" / "cosmos"), outro, "cosmos")
     nid = next((outro / "wiki").glob("NTE-*.md")).stem
-    texto = "\n".join(f"linha nova {i}" for i in range(60))
+    texto = " ".join(f"linha nova {i}" for i in range(60))
     velha("note", "update", nid, "--body", texto, identity=HUMAN, expect_ok=True)
     cosmos("upgrade", "--apply", identity=HUMAN, expect_ok=True)
     cosmos("sync", identity=HUMAN, expect_ok=True)

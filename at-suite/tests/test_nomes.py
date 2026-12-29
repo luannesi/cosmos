@@ -76,7 +76,8 @@ def duas(repo, cosmos, cosmos_bin, tmp_path):
     return n, (repo, cosmos), (outro, CLI(cosmos_bin, outro, "cosmos"))
 
 
-LONGO = "\n".join(f"linha {i} de um texto todo novo" for i in range(40))
+# Numa linha só: o `cosmos.cmd` corta o argumento na primeira quebra.
+LONGO = " ".join(f"linha {i} de um texto todo novo" for i in range(40))
 
 
 @pytest.mark.parametrize("quem", [HUMAN, AGENT], ids=["pessoa", "agente"])
