@@ -96,6 +96,5 @@ def test_renomear_numa_maquina_e_editar_na_outra(duas, titulo_b, quem):
     from_title = {"Sono": "sono", "Título da outra": "titulo-da-outra",
                   "Dormir bem": "dormir-bem"}[frontmatter(pb)["title"]]
     assert pb.name == f"{n}--{from_title}.md"
-    if quem is HUMAN:
-        for cli in (a, b):
-            assert cli("validate", identity=HUMAN).ok
+    for cli in (a, b):
+        assert cli("validate", identity=HUMAN).ok

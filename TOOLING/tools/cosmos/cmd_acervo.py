@@ -935,7 +935,7 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
                "pushed": False})
         return 1
 
-    resolvidos, bloqueados, regenerar = [], [], False
+    resolvidos, resolvidas, bloqueados, regenerar = [], [], [], False
     for rel, estagios in sorted(gitops.nao_mesclados(repo).items()):
         if rel.startswith(("indexes/", "graph/")):
             regenerar = True            # §17.3 ordem 4: view derivada não se mescla
@@ -943,6 +943,8 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
             gitops.git(repo, "checkout", "--ours", "--", rel)
         elif {2, 3} <= estagios and _resolver(repo, rel):
             resolvidos.append(rel)
+            if eid := ids.id_do_nome(Path(rel).name):
+                resolvidas.append(eid)
         else:
             bloqueados.append(rel)
 
@@ -957,6 +959,9 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
 
     if regenerar:
         indice.rebuild(repo)
+    for eid in resolvidas:
+        ledger.append(repo, actor=ident.ator, surface=ident.surface,
+                      action="sync.resolve", entity_id=eid, risk_class="A1")
     gitops.git(repo, "add", "-A")
     gitops.git(repo, "commit", "-q", "--no-edit")
     _atualizar_atrasadas(repo, ident, movidas)

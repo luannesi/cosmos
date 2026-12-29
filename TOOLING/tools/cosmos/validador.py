@@ -276,7 +276,8 @@ def _identidade(repo: Path) -> list[Violacao]:
         if ator.startswith("agent:"):
             tocados = gitops.arquivos_do_commit(repo, c["hash"])
             for rel in tocados:
-                if eh_protegido(rel):
+                # A CLI acrescenta ao ledger em toda escrita do agente.
+                if eh_protegido(rel) and not _crescimento_do_ledger(repo, c, rel):
                     v.append(Violacao("policy", f"commit {curto}: ator `{ator}` tocou "
                                                 f"protected path `{rel}` (§4.1)"))
         if ator.startswith("human:") and not humano:
