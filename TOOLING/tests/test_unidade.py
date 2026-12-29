@@ -163,6 +163,24 @@ def test_id_formato_e_alfabeto():
         assert sufixo.upper() == sufixo, "só maiúsculo: seguro em FS insensível a caso"
 
 
+@pytest.mark.parametrize("titulo,esperado", [
+    ("Dormir cedo melhora o treino", "dormir-cedo-melhora-o-treino"),
+    ("Ação: nº 1 / <teste>?", "acao-no-1-teste"),
+    ("../../CON", "con"), ("睡眠", ""), ("", ""), ("...", ""),
+    ("x" * 80, "x" * 50), ("palavra " * 20, "-".join(["palavra"] * 6)),
+])
+def test_titulo_no_nome(titulo, esperado):
+    assert ids.titulo_no_nome(titulo) == esperado
+
+
+def test_id_do_nome():
+    eid = "NTE-20261229-K7M2QX"
+    for nome in (f"{eid}.md", f"{eid}--dormir.md", f"{eid}--a--b.md"):
+        assert ids.id_do_nome(nome) == eid
+    for nome in (f"{eid}.txt", f"{eid}-dormir.md", f"{eid}X.md", "state.md", "XYZ-20261229-K7M2QX.md"):
+        assert ids.id_do_nome(nome) is None
+
+
 def test_ids_nao_colidem_em_lote():
     # São 32**6 sufixos por dia: um lote muito maior colidiria por acaso de vez em quando.
     assert len({ids.novo_id("task") for _ in range(300)}) == 300

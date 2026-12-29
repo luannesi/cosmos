@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -136,6 +137,20 @@ def cfg_repo(repo: Path) -> dict:
     return yamlio.ler_yaml(repo / "metadata" / "repo.yaml") or {}
 
 
+# URL com esquema (menos `file://`) ou a forma `servidor:caminho` do SSH. Uma
+# letra só antes dos dois-pontos é unidade do Windows (`D:/copia`).
+_FORA_DESTA_MAQUINA = re.compile(r"(?!file://)(?:[a-z][a-z0-9+.-]*://|[^/\\:]{2,}:)", re.I)
+
+
 def nuvem_alcanca(repo: Path) -> bool:
-    """§4.1: `local_only` é proibido onde a nuvem tem credencial."""
-    return bool(str(cfg_repo(repo).get("remote") or "").strip())
+    """
+    §4.1: `local_only` é proibido onde a nuvem tem credencial. Vale o remoto
+    declarado em `repo.yaml` e também os que o Git realmente tem: esquecer de
+    declarar não pode liberar a combinação.
+    """
+    if str(cfg_repo(repo).get("remote") or "").strip():
+        return True
+    p = subprocess.run(["git", "remote", "-v"], cwd=repo, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace")
+    urls = {l.split("\t", 1)[1] for l in p.stdout.splitlines() if "\t" in l}
+    return any(_FORA_DESTA_MAQUINA.match(u) for u in urls)

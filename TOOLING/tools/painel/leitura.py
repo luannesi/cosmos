@@ -98,8 +98,7 @@ class Leitor:
                                and not (rel == ("runtime",) and p not in ORDEM_LIDA))
             eh_area = len(rel) == 2 and rel[0] == "areas"
             for nome in sorted(nomes):
-                if nome.endswith(".md") and (ids.id_valido(nome[:-3])
-                                             or (eh_area and nome == "state.md")):
+                if ids.id_do_nome(nome) or (eh_area and nome == "state.md"):
                     yield Path(raiz) / nome
 
     def atualizar(self) -> str:
@@ -158,7 +157,7 @@ class Leitor:
                 areas[slug] = {"slug": slug, "titulo": str(fm.get("title") or slug),
                                "narrativa": str(fm.get("narrative") or ""), "declarada": True}
                 continue
-            eid = Path(rel).stem
+            eid = ids.id_do_nome(Path(rel).name)
             crus[eid] = dados
             tipo = str(fm.get("type") or ids.tipo_de(eid) or "")
             itens[eid] = {

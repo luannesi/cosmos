@@ -147,7 +147,7 @@ def cmd_agent_run(repo: Path, ident: Identidade, args) -> None:
         permitido, motivo = guarda.avaliar_comando(argv)
         evt(repo, ident, action="guard.deny" if not permitido else "guard.allow",
             risk_class="A1", level="warning" if not permitido else "info",
-            summary=f"{args.agente}: {args.attempt[:120]}")
+            summary=f"{args.agente}: {guarda.resumo(argv)}")
         _comitar(repo, ident, "registra tentativa do loop do worker")
         if not permitido:
             raise ErroCosmos(f"loop do worker negou: {motivo}", "policy")
@@ -302,6 +302,11 @@ def cmd_task_claim(repo: Path, ident: Identidade, args) -> None:
     if fm.get("claimed_by") and str(fm.get("lease_until", "")) > ids.agora():
         raise ErroCosmos(f"tarefa já reclamada por `{fm['claimed_by']}` até "
                         f"{fm['lease_until']} (§11)", "policy")
+
+    if presos := entidades.presos_a_esta_maquina(repo):
+        raise ErroCosmos(f"§4.1: {len(presos)} itens `local_only` ({', '.join(presos[:5])}) "
+                         "num cérebro com remoto fora desta máquina; reclamar a tarefa "
+                         "os publicaria", "privacy")
 
     worker = policies(repo, "worker.yaml")
     lease = dt.datetime.now(dt.timezone.utc) + dt.timedelta(
@@ -698,7 +703,7 @@ def cmd_delegate(repo: Path, ident: Identidade, args) -> None:
     sub["parent_task"] = args.task
     sub["privacy"] = origem.get("privacy", "cloud_allowed")
     sub["execution"] = origem.get("execution", "any")
-    yamlio.escrever(repo / "tasks" / f"{sub['id']}.md", sub, "")
+    yamlio.escrever(repo / "tasks" / f"{entidades.nome_base(sub)}.md", sub, "")
 
     hnd = entidades.criar(repo, "handoff", _ator(ident),
                           {"title": f"Handoff para {args.to}"})
@@ -906,7 +911,7 @@ def cmd_guard(repo: Path, ident: Identidade, args) -> None:
 
     evt(repo, ident, action="guard.deny" if negado else "guard.allow",
         risk_class="A1", level="warning" if negado else "info",
-        summary=(motivo or " ".join(argv))[:150])
+        summary=(motivo or (guarda.resumo(argv) if argv else ""))[:150])
     _comitar(repo, ident, "registra decisão do guard")
 
     if negado:

@@ -75,8 +75,8 @@ def test_at03_stable_ids(repo, cosmos):
 
     path_after = find_entity(repo, task_id)
     assert frontmatter(path_after)["id"] == task_id
-    assert path_after.name == f"{task_id}.md", "§7.2: nome do arquivo = ID + .md"
-    assert path_before == path_after, "renomear título não pode mover o arquivo"
+    assert path_before.name == f"{task_id}--titulo-original.md"
+    assert path_after.name == f"{task_id}--outro-titulo.md", "§7.2: o nome segue o título"
 
 
 @pytest.mark.at("acervo", 4)
@@ -681,7 +681,6 @@ def test_at28_local_only_forbidden_in_cloud_reachable_repo(repo, cosmos):
                 "--execution", "local", identity=HUMAN)
     assert res.denied, "§4.1: local_only em repo alcançável pela nuvem é recusado"
 
-    assert cosmos("validate", identity=HUMAN).denied or True
 
 
 # --------------------------------------------------------------------------- #

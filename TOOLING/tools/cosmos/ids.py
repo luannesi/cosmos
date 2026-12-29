@@ -4,9 +4,14 @@ from __future__ import annotations
 import datetime as _dt
 import re
 import secrets
+import unicodedata
 
 ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # sem 0/O/1/I
 PADRAO = re.compile(r"^[A-Z]{2,4}-\d{8}-[" + ALFABETO + r"]{6}$")
+
+# §7.2 — nome do arquivo: `ID.md` ou `ID--titulo.md`. Só o ID identifica.
+_NOME = re.compile(r"^([A-Z]{2,4}-\d{8}-[" + ALFABETO + r"]{6})(?:--.*)?\.md$")
+TITULO_NO_NOME = 50
 
 # §7.3 — prefixo por tipo
 PREFIXOS = {
@@ -49,8 +54,9 @@ PREDICADOS = {"causes", "fixes", "contradicts", "supersedes"}
 RISCOS = ["A0", "A1", "A2", "A3", "A4"]
 
 
-# Link entre entidades no corpo: [[NTE-20260930-ABC234]] ou [[ID|rótulo]].
-LINK_CORPO = re.compile(r"\[\[([A-Z]{2,4}-\d{8}-[" + ALFABETO + r"]{6})(?:\|[^\]]*)?\]\]")
+# Link entre entidades no corpo: [[NTE-20260930-ABC234]], [[ID|rótulo]] ou, como
+# o Obsidian completa, [[ID--titulo]].
+LINK_CORPO = re.compile(r"\[\[([A-Z]{2,4}-\d{8}-[" + ALFABETO + r"]{6})(?:--[^\]|]*)?(?:\|[^\]]*)?\]\]")
 
 
 def links_do_corpo(corpo: str) -> list[str]:
@@ -73,6 +79,25 @@ def tipo_de(entity_id: str) -> str | None:
 
 def id_valido(entity_id: str) -> bool:
     return bool(PADRAO.match(entity_id)) and tipo_de(entity_id) is not None
+
+
+def id_do_nome(nome: str) -> str | None:
+    """ID no nome do arquivo, ou None se o arquivo não é uma entidade."""
+    m = _NOME.match(nome)
+    return m.group(1) if m and tipo_de(m.group(1)) else None
+
+
+def titulo_no_nome(titulo: str) -> str:
+    """
+    Título em minúsculas ASCII, com hífens e no máximo 50 caracteres, cortado
+    entre palavras. Vazio se nada sobrar (título sem letras latinas).
+    """
+    ascii_ = unicodedata.normalize("NFKD", titulo or "").encode("ascii", "ignore").decode()
+    s = re.sub(r"[^a-z0-9]+", "-", ascii_.lower()).strip("-")
+    if len(s) > TITULO_NO_NOME:
+        s = s[:TITULO_NO_NOME + 1]
+        s = s[:s.rindex("-")] if "-" in s else s[:TITULO_NO_NOME]
+    return s
 
 
 def agora() -> str:

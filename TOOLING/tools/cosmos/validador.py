@@ -108,8 +108,11 @@ def _entidades(repo: Path) -> list[Violacao]:
         if eid in vistos:
             v.append(Violacao("integrity", f"ID duplicado (também em {vistos[eid]})", rel))
         vistos[eid] = rel
-        if path.stem != eid:
-            v.append(Violacao("integrity", "§7.2: nome do arquivo tem de ser o ID", rel))
+        if ids.id_do_nome(path.name) != eid:
+            v.append(Violacao("integrity", "§7.2: o nome do arquivo tem de começar pelo ID", rel))
+        elif entidades.sensivel(fm) and path.stem != eid:
+            v.append(Violacao("privacy", "§7.2: item sensível com título no nome do arquivo; "
+                              f"deixe só `{eid}.md`", rel, severidade="aviso"))
 
         if fm.get("status") == "blocked":
             motivo = str(fm.get("blocked_reason") or "").strip()
@@ -273,7 +276,8 @@ def _identidade(repo: Path) -> list[Violacao]:
         if ator.startswith("agent:"):
             tocados = gitops.arquivos_do_commit(repo, c["hash"])
             for rel in tocados:
-                if eh_protegido(rel):
+                # A CLI acrescenta ao ledger em toda escrita do agente.
+                if eh_protegido(rel) and not _crescimento_do_ledger(repo, c, rel):
                     v.append(Violacao("policy", f"commit {curto}: ator `{ator}` tocou "
                                                 f"protected path `{rel}` (§4.1)"))
         if ator.startswith("human:") and not humano:
@@ -429,12 +433,9 @@ def _auditoria(repo: Path) -> list[Violacao]:
         # ineditável à mão, que é a promessa do AT-01.
         if c["email"] in humanos:
             continue
-        for rel in gitops.arquivos_do_commit(repo, c["hash"]):
-            if not rel.endswith(".md"):
-                continue
-            stem = Path(rel).stem
-            if not ids.id_valido(stem):
-                continue
+        # Por entidade, não por arquivo: renomear lista o nome antigo e o novo.
+        for stem in sorted({ids.id_do_nome(Path(rel).name)
+                            for rel in gitops.arquivos_do_commit(repo, c["hash"])} - {None}):
             if stem not in conhecidos:
                 v.append(Violacao("integrity", f"commit {c['hash'][:8]} altera `{stem}` "
                                                "sem EVT correspondente no ledger (§17.1)"))

@@ -26,7 +26,7 @@ def test_nte_nasce_semente_em_wiki(repo, cosmos):
     nid = _criar(cosmos, "Notas atômicas se ligam melhor", "Uma ideia por nota.")
     path = find_entity(repo, nid)
     assert nid.startswith("NTE-")
-    assert path.parent.name == "wiki" and path.name == f"{nid}.md"
+    assert path.parent.name == "wiki" and path.name.startswith(f"{nid}--")
     fm = frontmatter(path)
     assert fm["type"] == "note" and fm["authority"] == "draft"
     assert fm["title"] == "Notas atômicas se ligam melhor", "o título é a afirmação"

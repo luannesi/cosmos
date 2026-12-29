@@ -64,7 +64,8 @@ def _parser_de_entidade(sub, tipo: str) -> None:
             q.add_argument("--note")
 
     if tipo == "inbox":
-        s.add_parser("add").add_argument("--text", required=True)
+        q = s.add_parser("add"); q.add_argument("--text", required=True)
+        q.add_argument("--sensitive", choices=["yes", "no"])
     if tipo == "session":
         s.add_parser("open"); s.add_parser("close")
     if tipo == "risk":
