@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from tools.cosmos import entidades, gitops, ids, ledger, yamlio
+from tools.cosmos import areas, entidades, gitops, ids, ledger, yamlio
 from tools.cosmos.repo import Identidade, achar_repo
 
 _parar = False
@@ -65,7 +65,7 @@ class Worker:
         de o worker existir. Tarefa bloqueada por falta de capacidade também
         não entra: o bloqueio é sinalização para o humano, não fila de espera.
         """
-        saida = []
+        saida, mapa = [], areas.mapa(self.repo)
         for p in entidades.todas(self.repo):
             fm, _ = yamlio.ler(p)
             if fm.get("type") != "task" or fm.get("status") not in ("todo", "in_progress"):
@@ -74,6 +74,8 @@ class Worker:
                 continue
             if fm.get("blocked_reason"):
                 continue
+            if mapa.dorme(fm):
+                continue            # área arquivada
             lease = str(fm.get("lease_until") or "")
             if fm.get("claimed_by") and lease > ids.agora():
                 continue            # lease vivo de outro executor

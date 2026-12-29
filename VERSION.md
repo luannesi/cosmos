@@ -2,6 +2,18 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.4.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0. Acervo 1.3.
+
+- Um item pode estar em mais de uma área: `--other-areas familia,financas`
+- `cosmos area rename` troca o nome da área e o nome antigo continua a valer; `cosmos area archive` a tira das listas sem apagar nada
+- Pessoas (`cosmos person`) e hábitos (`cosmos habit`), com registros por dia, e o comando `/habito`
+- Duas máquinas que mexem na mesma área, pessoa ou hábito não geram mais conflito quando mudaram coisas diferentes
+- O painel mostra as várias áreas, os hábitos que faltam na semana e o último registro de cada pessoa
+- `--area` recusa área que não existe
+- Cérebros da v0.2.0 recebem tudo isso com `cosmos upgrade`; nenhum arquivo seu muda
+
 ## v0.2.0
 
 Formato do cérebro: 2. Acervo 1.1.

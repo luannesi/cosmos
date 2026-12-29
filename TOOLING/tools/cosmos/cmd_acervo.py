@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 
 from . import (areas, assinatura, contexto, entidades, episodico, gitops,
-               ids, indice, layout, ledger, mapa, migracao, onboarding, saude, validador,
-               yamlio)
+               ids, indice, layout, ledger, mapa, mescla, migracao, onboarding, registros,
+               saude, validador, yamlio)
 from .repo import ErroCosmos, Identidade, cfg_repo, eh_protegido
 
 TIPOS = sorted(ids.PREFIXOS)
@@ -181,7 +181,7 @@ def cmd_update(repo: Path, ident: Identidade, tipo: str, args) -> None:
         _recusar_protegidos(repo, ident, [rel])
 
     opcoes = _opcoes(args)
-    nome_antes = entidades.nome_base(fm)
+    nome_antes, areas_antes = entidades.nome_base(fm), areas.mapa(repo).de(fm)
 
     # rebaixamento de privacidade é A4 (Runtime §14): não é executado por agente
     for campo in ("privacy", "execution", "privacy_class"):
@@ -214,7 +214,7 @@ def cmd_update(repo: Path, ident: Identidade, tipo: str, args) -> None:
             path.parent.rename(path.parent.with_name(entity_id))
     if fm.get("project"):
         _escrever_state(repo, fm["project"])
-    _sincronizar_area(repo, ident, fm)
+    _sincronizar_area(repo, ident, fm, areas_antes)
 
     _registrar_e_comitar(repo, ident, action=f"{tipo}.update", entity_id=entity_id,
                          mensagem=f"atualiza {entity_id}")
@@ -265,7 +265,8 @@ def cmd_show(repo: Path, ident: Identidade, tipo: str, args) -> None:
     path, fm, corpo = entidades.carregar(repo, args.id)
     if tipo == "project":
         _escrever_state(repo, args.id)
-    saida({"frontmatter": fm, "body": corpo,
+    extra = {"summary": registros.resumo(fm, corpo)} if tipo in registros.TIPOS else {}
+    saida({"frontmatter": fm, "body": corpo, **extra,
            "path": path.relative_to(repo).as_posix()})
 
 
@@ -279,13 +280,22 @@ EXTRAS_DA_LISTA = {
 
 
 def cmd_list(repo: Path, ident: Identidade, tipo: str, args) -> None:
-    itens = []
+    itens, mapa_areas = [], areas.mapa(repo)
+    pedida = mapa_areas.atual(args.area)
     for path in entidades.todas(repo):
-        fm, _ = yamlio.ler(path)
-        if fm.get("type") == tipo:
-            itens.append({"id": fm["id"], "title": fm.get("title"),
-                          "status": fm.get("status"),
-                          **{c: fm.get(c) for c in EXTRAS_DA_LISTA.get(tipo, ())}})
+        fm, corpo = yamlio.ler(path)
+        if fm.get("type") != tipo:
+            continue
+        slugs = mapa_areas.de(fm)
+        if pedida and pedida not in slugs:
+            continue
+        # Área arquivada só aparece se for pedida.
+        if not (args.todas or pedida) and mapa_areas.dorme(fm):
+            continue
+        itens.append({"id": fm["id"], "title": fm.get("title"), "status": fm.get("status"),
+                      **({"areas": slugs} if slugs else {}),
+                      **{c: fm.get(c) for c in EXTRAS_DA_LISTA.get(tipo, ())},
+                      **(registros.resumo(fm, corpo) if tipo in registros.TIPOS else {})})
     saida(sorted(itens, key=lambda i: i["id"]))
 
 
@@ -326,10 +336,31 @@ def _escrever_state(repo: Path, prj_id: str) -> None:
     yamlio.escrever(state, derivado, "")
 
 
-def _sincronizar_area(repo: Path, ident: Identidade, fm: dict) -> None:
-    slug = areas.da_entidade(repo, fm)
-    if slug and areas.caminho(repo, slug).exists():
-        areas.sincronizar(repo, slug, ident.ator)
+def _sincronizar_area(repo: Path, ident: Identidade, fm: dict, antes=()) -> None:
+    """`antes`: as áreas em que o item estava, que podem ter deixado de tê-lo."""
+    slugs = [*areas.mapa(repo).de(fm), *antes]
+    if slugs:
+        areas.sincronizar(repo, slugs, ident.ator)
+
+
+def cmd_log(repo: Path, ident: Identidade, tipo: str, args) -> None:
+    """§7.3.2: um registro datado de uma pessoa ou de um hábito."""
+    path, fm, corpo = entidades.carregar(repo, args.id)
+    if fm.get("type") != tipo:
+        raise ErroCosmos(f"`{args.id}` não é do tipo `{tipo}`", "reference")
+    entidades.exigir_editavel(fm)
+    dia, texto = registros.conferir_data(args.date), (args.text or "").strip()
+    if not texto and tipo == "person":
+        raise ErroCosmos("diga o que registrar, em --text", "schema")
+    # Marcar de novo um dia já marcado não acrescenta nada.
+    novo = corpo if not texto and dia in registros.dias(corpo) \
+        else registros.acrescentar(corpo, dia, texto or "feito")
+    if novo != corpo:
+        fm.update(updated_at=ids.agora(), updated_by=ident.ator)
+        yamlio.escrever(path, fm, novo)
+        _registrar_e_comitar(repo, ident, action=f"{tipo}.log", entity_id=args.id,
+                             mensagem=f"registra em {args.id}")
+    saida({"id": args.id, "date": dia, "added": novo != corpo, **registros.resumo(fm, novo)})
 
 
 def cmd_area(repo: Path, ident: Identidade, args) -> None:
@@ -341,23 +372,53 @@ def cmd_area(repo: Path, ident: Identidade, args) -> None:
     if args.sub == "create":
         p = areas.criar(repo, args.slug, args.title or args.slug, ident.ator,
                         args.owner_agent or "")
-        areas.sincronizar(repo, args.slug, ident.ator)
-        ledger.append(repo, actor=ident.ator, surface=ident.surface,
-                      action="area.create", entity_id=args.slug, risk_class="A1")
-        commit(repo, ident, f"cria área {args.slug}")
+        areas.sincronizar(repo, [args.slug], ident.ator)
+        _registrar_e_comitar(repo, ident, action="area.create", entity_id=args.slug,
+                             mensagem=f"cria área {args.slug}")
         saida({"area": args.slug, "path": p.relative_to(repo).as_posix()})
+    elif args.sub == "rename":
+        if not (args.novo or args.title):
+            raise ErroCosmos("diga o novo slug, um novo `--title`, ou os dois", "schema")
+        slug = areas.renomear(repo, args.slug, args.novo or "", args.title or "", ident.ator)
+        itens = _trocar_apelidos(repo, ident)
+        _registrar_e_comitar(repo, ident, action="area.rename", entity_id=slug,
+                             mensagem=f"renomeia área {args.slug} para {slug}")
+        saida({"area": slug, "title": areas.ler(repo, slug).get("title"),
+               "updated_items": len(itens)})
+    elif args.sub in ("archive", "unarchive"):
+        slug = areas.arquivar(repo, args.slug, args.sub == "archive", ident.ator)
+        areas.sincronizar(repo, [slug], ident.ator)
+        _registrar_e_comitar(repo, ident, action=f"area.{args.sub}", entity_id=slug,
+                             mensagem=f"{'arquiva' if args.sub == 'archive' else 'reativa'} "
+                                      f"área {slug}")
+        fm = areas.ler(repo, slug)
+        saida({"area": slug, "status": fm["status"], "open_tasks": fm["open_tasks"]})
     elif args.sub == "sync":
         alvos = [args.slug] if args.slug else areas.listar(repo)
-        for slug in alvos:
-            areas.sincronizar(repo, slug, ident.ator)
+        areas.sincronizar(repo, alvos, ident.ator)
         commit(repo, ident, f"sincroniza {len(alvos)} área(s)")
         saida({"synced": alvos})
     elif args.sub == "show":
-        saida(areas.ler(repo, args.slug))
+        saida(areas.ler(repo, areas.mapa(repo, []).atual(args.slug)))
     else:
-        saida([{"area": s, **{k: v for k, v in areas.ler(repo, s).items()
-                              if k in ("title", "task_count", "blocked_tasks")}}
-               for s in areas.listar(repo)])
+        m = areas.mapa(repo, [])
+        saida([{"area": s, "status": "archived" if m.arquivada(s) else "active",
+                **{k: v for k, v in fm.items()
+                   if k in ("title", "task_count", "blocked_tasks")}}
+               for s, fm in m.estados.items() if args.todas or not m.arquivada(s)])
+
+
+def _trocar_apelidos(repo: Path, ident: Identidade) -> list[str]:
+    itens = areas.trocar_apelidos(repo, _fora_do_alcance(ident))
+    for eid in itens:                   # toda escrita em entidade tem EVT (§17.1)
+        ledger.append(repo, actor=ident.ator, surface=ident.surface, action="entity.area",
+                      entity_id=eid, risk_class="A1")
+    return itens
+
+
+def _fora_do_alcance(ident: Identidade):
+    """Arquivos que este ator não pode regravar (§4.1)."""
+    return lambda rel: not ident.eh_humano and eh_protegido(rel)
 
 
 def _opcoes(args) -> dict:
@@ -921,10 +982,12 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
         saida({"synced": True, "conflicts": [], **_publicar(repo)})
         return 0
     antes = gitops.head(repo)
+    areas_movidas = _alinhar_areas(repo, ident, alvo)
     movidas = _alinhar_nomes(repo, ident, alvo)
     merge = gitops.git(repo, "-c", "merge.directoryRenames=false", "merge", "--no-edit", alvo)
     if merge.returncode == 0:
         _atualizar_atrasadas(repo, ident, movidas)
+        _acertar_areas(repo, ident, areas_movidas)
         saida({"synced": True, "conflicts": [], **_publicar(repo)})
         return 0
 
@@ -965,6 +1028,7 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
     gitops.git(repo, "add", "-A")
     gitops.git(repo, "commit", "-q", "--no-edit")
     _atualizar_atrasadas(repo, ident, movidas)
+    _acertar_areas(repo, ident, areas_movidas)
     saida({"synced": True, "resolved": resolvidos, "blocked": [],
            **_publicar(repo)})
     return 0
@@ -1013,12 +1077,57 @@ def _atualizar_atrasadas(repo: Path, ident: Identidade, movidas: set[str]) -> No
     põe no arquivo o nome que o título pede.
     """
     atrasadas = entidades.atualizar_todas(
-        repo, pular=lambda rel: not ident.eh_humano and eh_protegido(rel), renomear_ids=movidas)
+        repo, pular=_fora_do_alcance(ident), renomear_ids=movidas)
     for eid in atrasadas:
         ledger.append(repo, actor=ident.ator, surface=ident.surface,
                       action="schema.migrate", entity_id=eid, risk_class="A1")
     if atrasadas:
         commit(repo, ident, f"atualiza {len(atrasadas)} entidades recebidas no sync")
+
+
+def _alinhar_areas(repo: Path, ident: Identidade, alvo: str) -> dict[str, str]:
+    """
+    §17.3: a área que tem nomes diferentes nos dois lados passa a ter o do remoto
+    antes do merge, para o Git unir a mesma pasta. Devolve as que esta máquina
+    renomeou depois: `{nome do remoto: nome final}`.
+    """
+    remotas = {}
+    for rel in gitops.git(repo, "ls-tree", "-r", "-z", "--name-only", alvo,
+                          "areas/").stdout.split("\0"):
+        partes = rel.split("/")
+        if len(partes) == 3 and partes[2] == "state.md":
+            try:
+                remotas[partes[1]] = yamlio.ler_texto(gitops.git(repo, "show", f"{alvo}:{rel}").stdout)
+            except Exception:
+                remotas[partes[1]] = {}
+    aqui, finais = areas.mapa(repo, []).estados, {}
+    for slug, fm in aqui.items():
+        if slug in remotas:
+            continue
+        nomes = {slug, *areas.lista(fm.get("previous_slugs"))}
+        la = next((r for r, f in remotas.items()
+                   if r not in aqui and nomes & {r, *areas.lista(f.get("previous_slugs"))}), None)
+        if not la or (repo / "areas" / la).exists():
+            continue
+        if slug not in areas.lista(remotas[la].get("previous_slugs")) and la in nomes:
+            finais[la] = slug
+        areas.mover(repo, slug, la, ident.ator)
+        ledger.append(repo, actor=ident.ator, surface=ident.surface, action="area.rename",
+                      entity_id=la, risk_class="A1")
+    commit(repo, ident, "alinha o nome das áreas com o remoto")
+    return finais
+
+
+def _acertar_areas(repo: Path, ident: Identidade, finais: dict[str, str]) -> None:
+    """Depois do merge: nome final das áreas, itens com o slug atual, listas refeitas."""
+    for de, para in finais.items():
+        if areas.caminho(repo, de).exists() and not (repo / "areas" / para).exists():
+            areas.mover(repo, de, para, ident.ator)
+            ledger.append(repo, actor=ident.ator, surface=ident.surface, action="area.rename",
+                          entity_id=para, risk_class="A1")
+    _trocar_apelidos(repo, ident)
+    areas.sincronizar(repo, areas.listar(repo), ident.ator)
+    commit(repo, ident, "acerta as áreas depois do sync")
 
 
 def _publicar(repo: Path) -> dict:
@@ -1039,10 +1148,12 @@ def _publicar(repo: Path) -> dict:
 def _resolver(repo: Path, rel: str) -> bool:
     """
     Precedência de §17.3. Ordem 2 (checkpoint de RUN) NÃO converge sozinha: é
-    marcada e espera decisão humana. Ordem 5 (entidades comuns) converge com o
+    marcada e espera decisão humana. Ordem 6 (entidades comuns) converge com o
     lado perdedor registrado em `conflicts` — nada é descartado em silêncio.
     """
     path = repo / rel
+    if (unido := _unir_por_campo(repo, rel)) is not None:
+        return unido
     nosso, deles = gitops.lados_do_conflito(repo, rel)
     try:
         fm_n, corpo_n = yamlio.partir(nosso)
@@ -1068,7 +1179,7 @@ def _resolver(repo: Path, rel: str) -> bool:
                 yamlio.escrever(tp, tfm, tcorpo)
         return True
 
-    # ordem 5: converge, e o lado perdedor vira registro, não descarte
+    # ordem 6: converge, e o lado perdedor vira registro, não descarte
     lados = [(fm_n, corpo_n), (fm_d, corpo_d)]
     if str(fm_n.get("updated_at", "")) < str(fm_d.get("updated_at", "")):
         lados.reverse()
@@ -1079,6 +1190,35 @@ def _resolver(repo: Path, rel: str) -> bool:
         "body_differs": corpo.strip() != corpo_perdedor.strip(),
         "detected_at": ids.agora()})
     yamlio.escrever(path, vencedor, _unir_corpos(corpo, corpo_perdedor, perdedor))
+    return True
+
+
+def _unir_por_campo(repo: Path, rel: str) -> bool | None:
+    """§17.3 ordem 5: Área State, pessoas e hábitos. None se o arquivo é de outro tipo."""
+    eh_area = rel.startswith("areas/") and rel.count("/") == 2 and rel.endswith("/state.md")
+    if not eh_area and ids.tipo_de(Path(rel).name) not in registros.TIPOS:
+        return None
+    try:
+        (fm_b, cb), (fm_n, cn), (fm_d, cd) = (
+            yamlio.partir(v) if v else ({}, "") for v in gitops.versoes_do_conflito(repo, rel))
+    except Exception:
+        return False
+    fm, perdidos = mescla.campos(fm_b, fm_n, fm_d)
+
+    def os_dois(a: str, b: str) -> str:
+        nosso_vence = str(fm_n.get("updated_at") or "") >= str(fm_d.get("updated_at") or "")
+        return _unir_corpos(a, b, fm_d) if nosso_vence else _unir_corpos(b, a, fm_n)
+
+    if eh_area:
+        for campo in areas.DERIVADOS:
+            perdidos.pop(campo, None)       # refeitos logo depois do merge
+        if perdidos.get("narrative"):
+            fm["narrative"] = f"{fm['narrative']}\n\n{perdidos.pop('narrative')}"
+        corpo = mescla.texto(cb, cn, cd, lambda: os_dois(cn, cd))
+    else:
+        corpo = mescla.corpo_com_registros(cb, cn, cd, os_dois)
+    mescla.registrar(fm, perdidos)
+    yamlio.escrever(repo / rel, fm, corpo)
     return True
 
 
@@ -1164,6 +1304,8 @@ def _add_campos(p: argparse.ArgumentParser) -> None:
     p.add_argument("--priority")
     p.add_argument("--project")
     p.add_argument("--area")
+    p.add_argument("--other-areas", dest="other_areas",
+                   help="outras áreas do mesmo assunto, separadas por vírgula")
     p.add_argument("--parent-task", dest="parent_task")
     p.add_argument("--risk-hint", dest="risk_hint")
     p.add_argument("--model-policy", dest="model_policy")

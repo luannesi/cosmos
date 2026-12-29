@@ -81,6 +81,10 @@ As perguntas estão em [onboarding.yaml](./onboarding.yaml). No modo curto, faç
 | Decisão tomada | `cosmos decision create --title "<escolha>" --field status=decided --field context="<motivo>"` |
 | Decisão em aberto | `cosmos decision create --title "<questão>"` |
 | Inbox | `cosmos inbox add --text "<texto>"` |
+| Pessoa | `cosmos person create --title "<nome>" --relationship "<quem é>" --area <slug>` |
+| Hábito | `cosmos habit create --title "<hábito>" --times-per-week <1 a 7> --area <slug>` |
+
+Um item pode estar em mais de uma área: acrescente `--other-areas <slug>,<slug>`.
 
 Antes de criar uma nota, rode `cosmos search` com o assunto. Cada nota traz uma ideia. Quando duas se relacionarem, cite `[[ID]]` no corpo.
 

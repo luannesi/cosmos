@@ -8,17 +8,18 @@ const TIPOS = {
   task: "Tarefa", project: "Projeto", decision: "Decisão", source: "Fonte", approval: "Aprovação",
   automation: "Automação", document: "Documento", meeting: "Reunião", risk: "Risco", milestone: "Marco",
   deliverable: "Entrega", dependency: "Dependência", deadline: "Prazo", inbox: "Captura", tec: "Registro técnico",
-  note: "Nota", run: "Execução", handoff: "Passagem", session: "Sessão", event: "Evento",
+  note: "Nota", person: "Pessoa", habit: "Hábito", run: "Execução", handoff: "Passagem", session: "Sessão", event: "Evento",
 };
 const GRUPOS = [
   ["atrasado", "Atrasado"], ["hoje", "Vence hoje"], ["aprovacao", "Esperando sua aprovação"], ["tarefa", "Tarefas"],
+  ["habito", "Hábitos para hoje"],
   ["inbox", "Caixa de entrada"], ["decisao", "Decisões em aberto"], ["rascunho", "Notas em rascunho"],
 ];
 const SITUACOES = {
   todo: "A fazer", backlog: "Na fila", ready: "Pronta para começar", in_progress: "Em andamento", blocked: "Bloqueada",
   review: "Em revisão", done: "Concluída", cancelled: "Cancelada", active: "Ativo", planned: "Planejado",
   proposed: "Proposta", approved: "Aprovada", rejected: "Rejeitada", pending: "Pendente", raw: "Por processar",
-  archived: "Arquivado", decided: "Decidida", open: "Aberto", closed: "Encerrado", registered: "Registrada",
+  archived: "Arquivado", decided: "Decidida", paused: "Em pausa", open: "Aberto", closed: "Encerrado", registered: "Registrada",
 };
 const MATURIDADE = { draft: "Rascunho", active: "Em desenvolvimento", canonical: "Consolidada", superseded: "Substituída" };
 const ELOS = { cita: "Cita", projeto: "Faz parte de", fonte: "Tem como fonte", supersedes: "Substitui",
@@ -95,6 +96,12 @@ function rotuloDia(iso) {
   return t[0].toUpperCase() + t.slice(1);
 }
 const nomeArea = slug => dados.areas.find(a => a.slug === slug)?.titulo ?? "";
+const nomeAreas = it => it.areas.map(nomeArea).join(", ");
+const areasEmUso = () => dados.areas.filter(a => !a.arquivada);
+const aniversario = data => new Date(`2000-${data.slice(-5)}T12:00`).toLocaleDateString("pt-BR", { day: "numeric", month: "long" });
+const resumo = it => !it.resumo ? "" : it.tipo === "habit"
+  ? `${it.resumo.this_week} de ${it.resumo.times_per_week} nesta semana`
+  : it.resumo.last_contact && `último registro ${quando(it.resumo.last_contact)}`;
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 function recado(texto, id) {
@@ -155,13 +162,13 @@ const abertos = () => dados.itens.filter(i => i.grupo);
 
 function passa(it) {
   return (achados ? achados.has(it.id) : it.no_mapa || !!it.grupo)      // automações só pela busca
-    && (filtro.area === null || it.area === filtro.area)
+    && (filtro.area === null || (filtro.area ? it.areas.includes(filtro.area) : !it.area))
     && (!filtro.tipo || it.tipo === filtro.tipo)
     && (filtro.situacao === "tudo" || (filtro.situacao === "aberto" ? !!it.grupo : it.parado));
 }
 
 function linha(it, escolhido) {
-  const partes = [TIPOS[it.tipo] ?? it.tipo, nomeArea(it.area)];
+  const partes = [TIPOS[it.tipo] ?? it.tipo, nomeAreas(it), resumo(it)];
   if (it.situacao === "blocked") partes.push("Bloqueada");
   if (it.arquivado) partes.push("Arquivado");
   if (it.local) partes.push("Só neste computador");
@@ -236,7 +243,7 @@ function telaZen() {
     const motivo = grupo[0] === "atrasado" ? `Venceu ${quando(it.prazo)}` : { inbox: "Na caixa de entrada", tarefa: "Próxima tarefa", decisao: "Decisão em aberto", rascunho: "Nota em rascunho" }[grupo[0]] ?? grupo[1];
     foco = el("button", { class: "foco", type: "button", onclick: () => ir(`item/${it.id}`) },
       el("span", { class: `meta ${grupo[0] === "atrasado" ? "atrasado" : ""}` }, motivo),
-      el("span", { class: "grande" }, it.titulo), it.area && el("span", { class: "meta" }, nomeArea(it.area)));
+      el("span", { class: "grande" }, it.titulo), it.area && el("span", { class: "meta" }, nomeAreas(it)));
   }
   tela.replaceChildren(
     el("header", { class: "topo" }, el("h1", { "aria-label": "Cosmos" }), botaoIcone("settings", "Ajustes", () => ir("ajustes"))),
@@ -275,8 +282,8 @@ function filtros(aoMudar) {
       ...[["tudo", "Tudo"], ["aberto", "Em aberto"], ["parado", `Parado há ${dados.dias_parado} dias`]]
         .map(([v, t]) => chip(t, filtro.situacao === v, () => { filtro.situacao = v; })),
       seletor, el("span", { class: "divisa" }),
-      ...dados.areas.map(a => chip(a.titulo, filtro.area === a.slug, () => { filtro.area = filtro.area === a.slug ? null : a.slug; })),
-      ...(semArea && dados.areas.length ? [chip("Sem área", filtro.area === "", () => { filtro.area = filtro.area === "" ? null : ""; })] : []));
+      ...areasEmUso().map(a => chip(a.titulo, filtro.area === a.slug, () => { filtro.area = filtro.area === a.slug ? null : a.slug; })),
+      ...(semArea && areasEmUso().length ? [chip("Sem área", filtro.area === "", () => { filtro.area = filtro.area === "" ? null : ""; })] : []));
     chips.scrollLeft = x;
   };
   montar();
@@ -294,7 +301,8 @@ function caixaMapa(aoMudar) {
     aoEscolher: id => ir(`item/${id}`),
     aoFiltrarArea: slug => { filtro.area = filtro.area === slug ? null : slug; aoMudar(); },
   });
-  mapa.dados(dados.itens.filter(i => i.no_mapa), dados.ligacoes, dados.areas);
+  mapa.dados(dados.itens.filter(i => i.no_mapa), dados.ligacoes,
+    dados.areas.filter(a => !a.arquivada || dados.itens.some(i => i.area === a.slug)));
   return caixa;
 }
 
@@ -364,12 +372,13 @@ async function carregarItem(id, lugar, fechar, focar) {
     : el("span", { class: "meta" }, `${rotulo || alvo} (não encontrado)`);
   const ficha = [
     ["Situação", (SITUACOES[it.situacao] ?? it.situacao) + (it.motivo_bloqueio ? `: ${it.motivo_bloqueio}` : "")],
-    ["Prazo", it.prazo && quando(it.prazo)], ["Área", nomeArea(it.area)],
+    ["Prazo", it.prazo && quando(it.prazo)], ["Área", nomeAreas(it)], ["Registros", resumo(it)],
+    ["Quem é", it.resumo?.relationship], ["Aniversário", it.resumo?.birthday && aniversario(it.resumo.birthday)],
     ["Maturidade", it.tipo === "note" && (MATURIDADE[it.autoridade] ?? it.autoridade)],
     ["Atualizado", quando(it.dia)], ["Arquivo", it.caminho],
   ].filter(([, v]) => v);
   const saem = dados.ligacoes.filter(l => l.de === id), chegam = dados.ligacoes.filter(l => l.para === id);
-  const bloco = (titulo, alvos) => alvos.length && el("section", {}, el("h3", {}, titulo), ...alvos.map(a => linha(porId.get(a))));
+  const bloco = (titulo, alvos) => alvos.length > 0 && el("section", {}, el("h3", {}, titulo), ...alvos.map(a => linha(porId.get(a))));
   const porTipo = Map.groupBy ? Map.groupBy(saem, l => ELOS[l.tipo] ?? "Ligado a")
     : saem.reduce((m, l) => { const k = ELOS[l.tipo] ?? "Ligado a"; m.set(k, [...(m.get(k) ?? []), l]); return m; }, new Map());
   const titulo = el("h1", { tabindex: "-1" }, it.titulo);
@@ -427,7 +436,7 @@ function telaAjustes() {
     el("h2", { class: "secao" }, "Aparência"), escolha("Aparência", TEMAS, tema, v => { tema = v; guardar("tema", v); aplicarTema(); }),
     el("h2", { class: "secao" }, "Este cérebro"), el("div", { class: "cartao" },
       el("div", { class: "verifica" }, el("div", {}, el("h2", {}, dados.cerebro),
-        el("p", { class: "meta" }, `${plural(dados.itens.length, "item", "itens")}, ${plural(dados.ligacoes.length, "ligação", "ligações")} e ${plural(dados.areas.length, "área", "áreas")}. O painel só lê; a captura é a única gravação`))),
+        el("p", { class: "meta" }, `${plural(dados.itens.length, "item", "itens")}, ${plural(dados.ligacoes.length, "ligação", "ligações")} e ${plural(areasEmUso().length, "área", "áreas")}. O painel só lê; a captura é a única gravação`))),
       el("button", { class: "discreto", type: "button", onclick: () => ir("saude") }, "Ver a saúde do cérebro")))));
 }
 

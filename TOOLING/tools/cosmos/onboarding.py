@@ -324,7 +324,7 @@ def materializar(repo: Path, r: dict, ator: str) -> list[str]:
     tocados.append("runtime/agents/registry.yaml")
 
     for slug in v("areas"):
-        if not areas.caminho(repo, slug).exists():
+        if areas.mapa(repo, []).atual(slug) not in areas.listar(repo):
             areas.criar(repo, slug, slug, ator)
             tocados.append(f"areas/{slug}/state.md")
 

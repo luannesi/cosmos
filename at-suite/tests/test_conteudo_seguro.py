@@ -36,7 +36,7 @@ def test_texto_de_varias_linhas_pela_entrada_padrao(cosmos):
 
 
 def test_sync_preserva_os_dois_textos(repo, cosmos, clone):
-    """§17.3 ordem 5: o texto da nota sobrevive, inclusive com `=======` e tabela."""
+    """§17.3 ordem 6: o texto da nota sobrevive, inclusive com `=======` e tabela."""
     nid = _nota(cosmos, "Disputada", "original")
     outro = clone("outro")
     cosmos_outro = CLI(cosmos.binary, outro, "cosmos")

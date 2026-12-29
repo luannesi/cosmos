@@ -17,12 +17,34 @@ O cérebro já vem com `criar-skill`, `guardar-material` ("guarda esse documento
 
 ## Áreas e projetos
 
-Peça à IA para criar uma área ou um projeto, ou veja as opções:
+Peça à IA com as suas palavras, ou use a CLI:
 
 ```bash
-bin/cosmos area --help
-bin/cosmos project create --help
+bin/cosmos area create saude --title "Saúde"
+bin/cosmos area rename saude corpo --title "Corpo e mente"
+bin/cosmos area archive curso-antigo
+bin/cosmos task create --title "Rever o plano de saúde" --area corpo --other-areas familia,financas
 ```
+
+- **Um assunto pode estar em várias áreas.** `--area` é a principal e `--other-areas`, as demais.
+- **Renomear leva tudo junto.** O nome antigo continua a apontar para a área.
+- **Arquivar não apaga.** As tarefas e notas só dessa área saem das listas, e a busca ainda as acha.
+  `area unarchive` traz de volta.
+
+## Pessoas e hábitos
+
+```bash
+bin/cosmos person create --title "Ana Exemplo" --relationship "irmã" --birthday 03-14 --area familia
+bin/cosmos person log <PER-...> --text "Mudou de emprego"
+bin/cosmos habit create --title "Caminhar" --times-per-week 3 --area corpo
+bin/cosmos habit log <HAB-...>
+```
+
+No Claude Code, `/quem` reúne o que você sabe de alguém e `/habito` marca o que foi feito. Os
+registros ficam em `## Registros`, no próprio arquivo, e você pode corrigi-los no editor.
+
+O nome da pessoa aparece no nome do arquivo e, por isso, no histórico do Git. Para evitar, crie a
+ficha com `--sensitive yes`.
 
 ## Políticas e automações
 

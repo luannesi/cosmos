@@ -440,7 +440,7 @@ def test_at19_identidade_nao_e_prova(repo, cosmos, chaves):
 @pytest.mark.needs_two_executors
 def test_at20_sync_converges_for_ordinary_entities(repo, cosmos, clone):
     """
-    AT-20 / §17.3 ordem 5: edições concorrentes da MESMA entidade comum convergem
+    AT-20 / §17.3 ordem 6: edições concorrentes da MESMA entidade comum convergem
     via `cosmos sync`, sem marcadores, com `conflicts` preenchido.
 
     Delimitado a entidades comuns: checkpoint de RUN é AT-21, que exige o oposto.

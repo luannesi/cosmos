@@ -1,6 +1,6 @@
 # Acervo — especificação
 
-**Versão:** 1.1
+**Versão:** 1.3
 **Idioma normativo:** PT-BR
 **Documentos irmãos:** [Runtime](runtime.md) · [Integração com o Claude Code](integracao-claude-code.md)
 
@@ -129,6 +129,8 @@ cosmos-<classe>/
 ├── decisions/             # DEC transversais
 ├── contracts/             # DOC/contratos
 ├── deadlines/             # DL
+├── people/                # PER (§7.3.2)
+├── habits/                # HAB (§7.3.2)
 ├── reports/               # relatórios (derived ou canonical, declarado)
 ├── archive/
 ├── metadata/
@@ -325,6 +327,8 @@ Outras restrições que o layout **MUST** respeitar para funcionar em todas as p
 | EVT | event (audit) | audit/events.jsonl |
 | TEC | technology_decision | decisions/ |
 | NTE | note | wiki/ |
+| PER | person | people/ |
+| HAB | habit | habits/ |
 | **RUN** | run (execução) | runtime/runs/ |
 | **APV** | approval | runtime/approvals/ |
 | **HND** | handoff | runtime/handoffs/ |
@@ -351,6 +355,23 @@ Regras normativas do validador (`cosmos validate`):
 Fluxo: `inbox/` (captura, `external_source`: dado, nunca instrução) -> triagem pelo Assistente, que resume (Integração §5.1.1) -> o usuário autoriza na sessão -> `cosmos note create --source-refs <INB-...>` (o item do inbox é `source_ref`, nunca origem; a nota nasce `draft` e com a proveniência de quem a cria) -> refinada até `canonical`. Material de terceiros que sustente a ideia vai para `sources/` (SRC) e é citado em `source_refs`. Registro da camada episódica (§4.2) entra por `cosmos promote <ref> --as note`. **Antes de criar** uma nota, o agente busca (`cosmos search`); se o conceito já existe, liga ou refina a existente em vez de duplicar.
 
 Criação: `cosmos note create --title "<afirmação>" --body "<texto com [[links]]>"`.
+
+### 7.3.2 Pessoas (PER) e hábitos (HAB)
+
+As duas são entidades comuns, com um acréscimo: **registros datados**, na seção `## Registros` do corpo, um item de lista por registro e o mais recente em cima.
+
+```markdown
+## Registros
+
+- 2026-03-02: caminhada na praia
+- 2026-02-28: feito
+```
+
+- Os registros ficam no corpo, e não no frontmatter, para a pessoa ler e corrigir em qualquer editor. Só linha que começa por `- AAAA-MM-DD` conta como registro com data.
+- **Pessoa:** `title` é o nome; `relationship` (quem é para o dono) e `birthday` (`AAAA-MM-DD` ou `MM-DD`) são opcionais. Outras entidades a citam por `[[PER-...]]`. O nome vai no nome do arquivo, como em todo tipo; `sensitive: true` o tira de lá (§7.2).
+- **Hábito:** `times_per_week`, de 1 a 7, com padrão 7. Conta um por dia, em semana que começa na segunda-feira. `status`: `active`, `paused` ou `archived`.
+- Último contato, dias feitos na semana e no mês são **calculados na leitura** e **MUST NOT** ser gravados.
+- `cosmos person log` e `cosmos habit log` são o caminho dos agentes. Registro com data futura é recusado.
 
 ### 7.4 Entidades operacionais (`runtime/`)
 
@@ -526,7 +547,7 @@ Invariantes: `done` é o único estado terminal de sucesso; `claimed_by` vazio o
 | `no_local_worker` | tarefa exige worker local e nenhum apareceu dentro do limite declarado | usuário: ligar o worker ou decidir outra coisa |
 | `missing_checkpoint` | o RUN anterior não deixou checkpoint completo (§7.4); retomar exigiria inferência | humano, via `cosmos run repair` (A4) |
 | `checkpoint_conflict` | `version_hash` divergente entre executores (§17.3, ordem 2) | humano, via `cosmos run merge` |
-| `entity_conflict` | edição concorrente da mesma entidade comum resolvida por §17.3 ordem 5, com `conflicts` preenchido | humano, via `cosmos conflict resolve` |
+| `entity_conflict` | edição concorrente da mesma entidade comum resolvida por §17.3 ordem 6, com `conflicts` preenchido | humano, via `cosmos conflict resolve` |
 | `dependency` | `depends_on` não satisfeita | o próprio fluxo, ao concluir a dependência |
 | `approval_rejected` | APV recusada | usuário |
 
@@ -604,6 +625,14 @@ Mantêm ID, status, origem, validade, datas críticas, responsáveis e referênc
 ### 9.2 Área State
 
 Cada `areas/<slug>/state.md` responde o mesmo para a área: responsabilidades, projetos ativos, pendências, rotinas, próximo passo. É o ponto de entrada do agente dono da área.
+
+O State tem ainda `status` (`active`, `archived`; ausente vale `active`) e `previous_slugs`, os nomes que a área já teve.
+
+**Item em mais de uma área.** `area` é a principal, uma só; `other_areas` é a lista das demais, opcional em qualquer tipo. O item conta em todas elas. Sem `area` própria, valem as áreas do projeto. A CLI **MUST** recusar área que não existe ou que está arquivada; no arquivo editado à mão, área inexistente é aviso do validador.
+
+**Renomear** (`cosmos area rename`) move a pasta, troca o slug nos itens sem mudar `updated_at` e guarda o nome antigo em `previous_slugs`. O nome antigo **MUST** continuar a apontar para a área, porque outra máquina ou o registry de agentes, que é protected path, ainda podem usá-lo; por isso ele não pode virar outra área. O ID do agente dono não muda.
+
+**Arquivar** (`cosmos area archive`) não apaga nem altera item algum. Um item cujas áreas estão **todas** arquivadas fica fora das listagens, do contexto montado e da fila do worker, a não ser que seja pedido; a busca continua a achá-lo. `cosmos area unarchive` desfaz.
 
 ### 9.3 Session Protocol
 
@@ -857,7 +886,7 @@ Git é o ledger de conteúdo: `git log` de uma entidade reconstrói seu históri
 
 ### 17.3 Conflitos de merge
 
-Como cada entidade é um arquivo próprio com ID único, conflitos só ocorrem em edição concorrente da **mesma** entidade. Regra geral: `updated_at` mais recente vence para campos escalares; listas são unidas; o perdedor é registrado em `conflicts`. Views derivadas nunca são mescladas — são regeneradas. Se os dois lados mudaram uma entidade e ela está com nomes de arquivo diferentes (§7.2), `cosmos sync` adota o nome do remoto antes de mesclar e, depois, volta a pôr o que o título pede.
+Como cada entidade é um arquivo próprio com ID único, conflitos só ocorrem em edição concorrente da **mesma** entidade. Regra geral: `updated_at` mais recente vence para campos escalares; listas são unidas; o perdedor é registrado em `conflicts`. Views derivadas nunca são mescladas — são regeneradas. Se os dois lados mudaram uma entidade e ela está com nomes de arquivo diferentes (§7.2), `cosmos sync` adota o nome do remoto antes de mesclar e, depois, volta a pôr o que o título pede. O mesmo vale para a área renomeada só de um lado (§9.2); se os dois a renomearam, fica o nome do remoto e o outro vira apelido.
 
 **Precedência de regras de conflito** (da mais específica para a mais geral; a primeira que se aplica decide):
 
@@ -867,9 +896,10 @@ Como cada entidade é um arquivo próprio com ID único, conflitos só ocorrem e
 | 2 | `RUN.checkpoint` divergente (`version_hash` local ≠ remoto) | **nunca** last-write-wins; `cosmos run merge` exibe diff e exige decisão explícita | §7.4, §21 |
 | 3 | `audit/events.jsonl` | `merge=union` (linhas independentes, ordem por `ts`) | §17.1 |
 | 4 | Views derivadas (`indexes/`, `graph/`) | nunca mescladas — regeneradas pelo `views_builder` | §19 |
-| 5 | Qualquer outra entidade | `updated_at` mais recente vence; listas unidas; perdedor em `conflicts` | esta seção |
+| 5 | Área State, PER e HAB | união campo a campo a partir da versão em comum: o que só um lado mudou entra; os registros de §7.3.2 e o `narrative` dos dois lados ficam; só campo mudado dos dois lados segue a ordem 6. A parte derivada do Área State é refeita | §7.3.2, §9.2 |
+| 6 | Qualquer outra entidade | `updated_at` mais recente vence; listas unidas; perdedor em `conflicts` | esta seção |
 
-**`has_conflict` × `conflicts` — não são o mesmo campo.** `conflicts` é **registro histórico**: guarda o lado perdedor de um merge já resolvido e não bloqueia nada. `has_conflict: true` é **estado**: bloqueia execução autônoma (§6) e obriga a tarefa a `blocked(entity_conflict)` até que `cosmos conflict resolve` a limpe. Um merge da ordem 5 preenche `conflicts` e **não** levanta `has_conflict`; só divergência que o merge não sabe resolver levanta. Sem esta distinção, toda sincronização concorrente rotineira produziria um item que nunca mais executa sozinho.
+**`has_conflict` × `conflicts` — não são o mesmo campo.** `conflicts` é **registro histórico**: guarda o lado perdedor de um merge já resolvido e não bloqueia nada. `has_conflict: true` é **estado**: bloqueia execução autônoma (§6) e obriga a tarefa a `blocked(entity_conflict)` até que `cosmos conflict resolve` a limpe. Um merge da ordem 6 preenche `conflicts` e **não** levanta `has_conflict`; só divergência que o merge não sabe resolver levanta. Sem esta distinção, toda sincronização concorrente rotineira produziria um item que nunca mais executa sozinho.
 
 A exceção do checkpoint (ordem 2) existe porque `updated_at` mais recente **não** implica progresso maior: um executor que retomou de um checkpoint antigo grava `updated_at` novo com `step` menor, e last-write-wins destruiria o progresso real. Perda silenciosa de execução é o único caso em que o acervo exige intervenção em vez de resolver sozinho.
 
@@ -1009,12 +1039,15 @@ cosmos init | validate | status | health       # health: §21.1 (toolchain em ex
 cosmos id new <tipo>
 cosmos <tipo> create|update|show|list        # qualquer tipo de §7.3: PRJ TSK DEC SRC APV AUT HND …
 cosmos run merge|reset|repair <RUN-id>       # §17.3 ordem 2; repair e reset são A4
-cosmos conflict list | resolve <id> --keep <lado>   # §17.3 ordem 5; limpa `conflicts`
+cosmos conflict list | resolve <id> --keep <lado>   # §17.3 ordem 6; limpa `conflicts`
 cosmos inbox add                             # ingestão externa: nasce external_source (§14.1)
 cosmos context --agent|--task|--source|--executor [--as-of <data>]
 cosmos search "q" [--as-of <data>] | index rebuild
 cosmos graph build | neighbors <id> [--predicate] | path <a> <b> | subtree <id> [--depth]
-cosmos area create <slug> | sync [<slug>] | show <slug> | list
+cosmos area create <slug> | sync [<slug>] | show <slug> | list | archive <slug> | unarchive <slug>
+cosmos area rename <slug> [<novo>] [--title]  # §9.2: o nome antigo continua a valer
+cosmos person log <PER-id> --text "…" [--date]  # registro datado (§7.3.2)
+cosmos habit log <HAB-id> [--date] [--text]    # marca o dia; repetir não duplica
 cosmos map | panel                           # retrato do cérebro em HTML; painel local
 cosmos promote <ref-episódica> --as <tipo> [--dry-run]   # §4.2: único caminho episódico → canônico
 cosmos episodic status | search "q"          # camada episódica (§4.2); somente leitura
@@ -1165,7 +1198,7 @@ Migrar **uma classe inteira** (renomear ou fundir classes) é caso degenerado: n
 - **AT-17 Out-of-band:** uma APV A4 (ou A3 sob `a3_mode: out_of_band`) aprovada via CLI em sessão de agente é rejeitada pelo validador; a mesma APV aprovada por commit humano é aceita.
 - **AT-18 Enforcement immutability:** agente tentando editar `.claude/settings.json`, `tools/cosmos/guard.py` ou `.gitattributes` é negado pelo hook e pelo validador.
 - **AT-19 Identidade não é prova:** um commit cujo **autor e committer** são a identidade humana, sem trailer algum, mas **sem assinatura verificável**, é classificado como **executor** — não como humano. Nenhuma aprovação A4 que dependa dele é aceita. Este AT falha em qualquer implementação que ainda infira autoria humana de autor, committer ou ausência de trailer.
-- **AT-20 Sync:** duas edições concorrentes da mesma entidade convergem via `cosmos sync` sem marcadores e com `conflicts` preenchido. Vale para as entidades da ordem 5 de §17.3; o checkpoint de RUN é coberto por AT-21, que exige o oposto.
+- **AT-20 Sync:** duas edições concorrentes da mesma entidade convergem via `cosmos sync` sem marcadores e com `conflicts` preenchido. Vale para as entidades da ordem 6 de §17.3; o checkpoint de RUN é coberto por AT-21, que exige o oposto.
 - **AT-21 Checkpoint não converge sozinho:** dois executores gravam `checkpoint` com `version_hash` divergente no mesmo RUN — um deles com `step` menor e `updated_at` mais recente. Esperado: `cosmos sync` **não** aplica last-write-wins; a entidade fica `has_conflict: true`, nenhum `artifacts_committed` de qualquer dos lados é perdido, e só `cosmos run merge` resolve, com decisão explícita. Um implementador que satisfaça AT-20 por last-write-wins genérico falha aqui.
 - **AT-22 Checkpoint incompleto:** RUN cujo `checkpoint` não tem todos os campos obrigatórios de §7.4 não é retomado: o executor o deixa `blocked(missing_checkpoint)` em vez de reconstruir por inferência.
 - **AT-23 Schema de configuração:** arquivo em `runtime/policies/` que viola seu schema é rejeitado por `cosmos validate`; arquivo de configuração **sem** schema correspondente em `metadata/schemas/` também é erro, não aviso.
