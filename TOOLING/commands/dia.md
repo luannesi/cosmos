@@ -2,7 +2,9 @@
 description: Resumo para começar o dia
 ---
 
-Consulte `bin/cosmos task list`, `bin/cosmos decision list`, `bin/cosmos inbox list`, `bin/cosmos habit list`, `bin/cosmos person list`, `bin/cosmos status` e `git log -10 --format="%ad %s" --date=short`.
+Rode `bin/cosmos inbox pull`, que traz as capturas do celular. Se algum app vier com `error`, avise em uma linha e siga.
+
+Depois consulte `bin/cosmos task list`, `bin/cosmos decision list`, `bin/cosmos inbox list`, `bin/cosmos habit list`, `bin/cosmos person list`, `bin/cosmos status` e `git log -10 --format="%ad %s" --date=short`.
 
 Escreva um resumo que caiba numa tela, omitindo as partes vazias:
 
@@ -13,4 +15,4 @@ Escreva um resumo que caiba numa tela, omitindo as partes vazias:
 - **Aniversários:** de hoje e dos próximos sete dias.
 - **Inbox:** quantos itens esperam. Se forem muitos, lembre do `/triagem`.
 
-Não crie prazos nem prioridades que não estejam registrados. Termine perguntando por onde a pessoa quer começar, e não altere nada.
+Não crie prazos nem prioridades que não estejam registrados. Termine perguntando por onde a pessoa quer começar, e não altere mais nada.

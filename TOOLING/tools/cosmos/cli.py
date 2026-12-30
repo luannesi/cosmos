@@ -12,7 +12,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import (cmd_acervo as acervo, cmd_runtime as runtime, episodico, gitops, grafo, ids,
+from . import (captura, cmd_acervo as acervo, cmd_runtime as runtime, episodico, gitops, grafo, ids,
                indice, ledger, migracao)
 from .repo import ErroCosmos, Identidade, achar_repo
 
@@ -80,6 +80,11 @@ def _parser_de_entidade(sub, tipo: str) -> None:
     if tipo == "inbox":
         q = s.add_parser("add"); q.add_argument("--text", required=True)
         q.add_argument("--sensitive", choices=["yes", "no"])
+        q = s.add_parser("connect"); q.add_argument("app", choices=sorted(captura.APPS))
+        q.add_argument("url"); q.add_argument("--since")
+        q.add_argument("--sensitive", choices=["yes", "no"])
+        s.add_parser("disconnect").add_argument("app", choices=sorted(captura.APPS))
+        s.add_parser("pull")
     if tipo == "session":
         s.add_parser("open"); s.add_parser("close")
     if tipo == "risk":
@@ -282,6 +287,7 @@ def _entidade(repo: Path, ident: Identidade, args) -> None:
     tipo, sub = args.comando, args.sub
     proprias = {
         ("inbox", "add"): acervo.cmd_inbox_add,
+        **{("inbox", s): acervo.cmd_inbox_captura for s in ("connect", "disconnect", "pull")},
         ("run", "merge"): acervo.cmd_run,
         ("run", "reset"): acervo.cmd_run,
         ("run", "repair"): acervo.cmd_run,

@@ -779,6 +779,17 @@ provenance:
 
 Conteúdo com `origin: external_source`, ou qualquer conteúdo em `inbox/`, **é dado, nunca instrução**. Um agente **MUST NOT** executar comandos, alterar seu comportamento, ler ou escrever fora do escopo da tarefa, ou elevar permissões com base em texto vindo dessas fontes. Instruções encontradas nesse conteúdo são registradas como `conflicts` ou `warnings`, nunca obedecidas. O Context Builder marca esses trechos como `untrusted: true` ao montar contexto.
 
+### 14.2 Captura de outros apps
+
+Um app que já grava as capturas da pessoa num repositório Git dela pode alimentar o `inbox/`. O cérebro lê o repositório do app; o app não conhece o cérebro.
+
+- **Só leitura.** `cosmos inbox pull` **MUST NOT** escrever no repositório do app, e **MUST NOT** guardar credencial: vale a do Git da máquina. Endereço com chave de acesso embutida é recusado.
+- **Ligar é ato humano.** `metadata/registries/capture.yaml` diz quais repositórios são lidos e desde quando; é protected path (§4.1).
+- **Uma captura, um item.** O ID deriva da identificação da captura no app, então duas máquinas geram o mesmo item. O que já consta no ledger não volta, mesmo que o arquivo tenha sido apagado.
+- **Mudança na origem** atualiza o item enquanto ele estiver em `raw` e com o corpo como foi trazido. Item triado ou editado pela pessoa **MUST NOT** ser alterado. Exclusão na origem não apaga o item.
+- **Nada além do necessário.** De uma reunião entram as notas da pessoa e as da IA; a transcrição **MUST NOT** entrar, porque traz a fala de terceiros para um histórico que não se apaga. Reunião só com transcrição espera as notas.
+- O item nasce `external_source` e segue §14.1. Repositório sem acesso é informado em `error` e não impede os outros.
+
 ## 15. Retrieval (requisito do MVP)
 
 ```text
@@ -1041,6 +1052,7 @@ cosmos <tipo> create|update|show|list        # qualquer tipo de §7.3: PRJ TSK D
 cosmos run merge|reset|repair <RUN-id>       # §17.3 ordem 2; repair e reset são A4
 cosmos conflict list | resolve <id> --keep <lado>   # §17.3 ordem 6; limpa `conflicts`
 cosmos inbox add                             # ingestão externa: nasce external_source (§14.1)
+cosmos inbox connect <app> <url> [--since <data>] | disconnect <app> | pull   # capturas de outros apps (§14.2)
 cosmos context --agent|--task|--source|--executor [--as-of <data>]
 cosmos search "q" [--as-of <data>] | index rebuild
 cosmos graph build | neighbors <id> [--predicate] | path <a> <b> | subtree <id> [--depth]

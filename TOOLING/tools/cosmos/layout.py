@@ -246,6 +246,15 @@ SCHEMAS = {
             "type": "object", "required": ["id", "git_identity"],
             "additionalProperties": True}}},
     },
+    "capture.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object", "additionalProperties": False, "required": ["apps"],
+        "properties": {"apps": {"type": "object", "additionalProperties": {
+            "type": "object", "additionalProperties": False, "required": ["url", "since"],
+            "properties": {"url": {"type": "string"},
+                           "since": {"type": "string", "pattern": r"^\d{4}-\d\d-\d\d$"},
+                           "sensitive": {"type": "boolean"}}}}},
+    },
     "approval.schema.json": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object", "additionalProperties": False, "required": ["a3_mode"],

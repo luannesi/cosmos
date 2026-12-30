@@ -14,6 +14,13 @@ Formato do cérebro: 2, o mesmo da v0.2.0. Acervo 1.3.
 - `--area` recusa área que não existe
 - Cérebros da v0.2.0 recebem tudo isso com `cosmos upgrade`; nenhum arquivo seu muda
 
+## v0.3.0
+
+Formato do cérebro: 2, sem migração. Acervo 1.2.
+
+- `cosmos inbox pull` traz para o inbox as capturas do Klip e as notas de reunião do Tawk, lidas do repositório de cada app. A transcrição das reuniões não entra. Veja [GUIDES/captura-celular.md](GUIDES/captura-celular.md)
+- `/dia` e `/triagem` buscam as capturas novas antes de começar
+
 ## v0.2.0
 
 Formato do cérebro: 2. Acervo 1.1.

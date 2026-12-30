@@ -358,3 +358,12 @@ def test_estados_de_assinatura_que_nao_bastam():
         assert assinatura._explicar(estado), f"estado {estado} precisa de explicação"
     assert "sem assinatura" in assinatura._explicar("N")
     assert "INVÁLIDA" in assinatura._explicar("B")
+
+
+def test_endereco_da_captura_leva_a_conta_dona():
+    from tools.cosmos import captura
+    com_conta = "https://eu@github.com/eu/klip-data"
+    assert captura.endereco("https://github.com/eu/klip-data") == com_conta
+    assert captura.endereco(com_conta) == com_conta
+    for url in (com_conta, com_conta + ".git", "git@github.com:eu/klip-data.git"):
+        assert captura._pagina(url) == "https://github.com/eu/klip-data/blob/HEAD/"
