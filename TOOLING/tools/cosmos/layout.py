@@ -82,7 +82,10 @@ Agentes escrevem por `cosmos <tipo> create|update`, comitam por `cosmos commit` 
 publicam por `cosmos sync`, que leva o trabalho à branch principal. `git commit`
 direto não está na allowlist. Para propor em vez de publicar: `git switch -c
 <ramo>`, `cosmos commit`, `git push -u origin <ramo>` e o PR, por `gh pr create`
-ou `gh api repos/{{owner}}/{{repo}}/pulls`. Quem faz o merge é o proprietário.
+ou `gh api repos/{{owner}}/{{repo}}/pulls`.
+O merge de PR só quando o proprietário pedir na conversa, e sozinho na linha:
+`gh pr merge <n>` ou `gh api -X PUT repos/{{owner}}/{{repo}}/pulls/<n>/merge`. Ele
+confirma num aviso.
 
 ## 8. Notas evergreen (`wiki/`)
 Conhecimento consolidado vive como notas atômicas (tipo `note`, ID `NTE-...`):

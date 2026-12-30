@@ -6,7 +6,8 @@ A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do c�
 
 Formato do cérebro: 2, o mesmo da v0.2.0.
 
-- O agente cria e troca de ramo, envia sem forçar e abre PR; forçar, apagar ramo, reescrever histórico e fazer merge de PR seguem negados
+- O agente cria e troca de ramo, envia sem forçar e abre PR; forçar, apagar ramo, e reescrever histórico seguem negados
+- O agente faz merge de PR quando você pede, depois de um aviso que você confirma; o aviso alerta se o PR muda as proteções ou apaga arquivos
 - `cosmos sync` entrega na branch principal o que a sessão na nuvem salvou no ramo dela
 - A instalação registra o e-mail que o Claude usa na nuvem; antes, criar nota pelo app falhava
 - A proteção confere todos os comandos da linha: antes, `ls; rm -rf inbox` passava

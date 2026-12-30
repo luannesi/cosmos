@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.cosmos.guarda import avaliar_comando, caminho_do_git_bash, envia, resumo  # noqa: E402
+from tools.cosmos.guarda import avaliar_comando, caminho_do_git_bash, envia, pr_a_mesclar, resumo  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent
 
@@ -75,6 +75,22 @@ def test_permite(linha):
 def test_nega(linha):
     permitido, motivo = avaliar_comando([linha], raiz=RAIZ, repositorio="dona/cerebro")
     assert not permitido and motivo.startswith("fora da allowlist")
+
+
+@pytest.mark.parametrize("linha,pr", [
+    ("gh pr merge 7", 7), ("gh pr merge 7 --squash -t 'x'", 7),
+    ("gh api -X PUT repos/dona/cerebro/pulls/7/merge -f merge_method=squash", 7),
+    ("gh api --method=PUT repos/{owner}/{repo}/pulls/7/merge", 7),
+    # acompanhado, sem número, em outro repositório ou pulando a revisão: nem pergunta
+    ("ls; gh pr merge 7", None), ("gh pr merge 7 && gh pr merge 8", None), ("gh pr merge", None),
+    ("gh pr merge ramo", None), ("gh pr merge 7 --admin", None), ("gh pr merge 7 --auto", None),
+    ("gh pr merge 7 -d", None), ("gh pr merge 7 -R outra/coisa", None), ("gh pr merge $X", None),
+    ("gh api -X PUT repos/outra/coisa/pulls/7/merge", None), ("gh pr view 7", None),
+])
+def test_merge_depende_de_uma_pessoa(linha, pr):
+    assert pr_a_mesclar([linha], "dona/cerebro") == pr
+    if pr or "merge" in linha:
+        assert not passa(linha), "sem pessoa para confirmar, é negado"
 
 
 def test_powershell_tem_as_proprias_aspas():

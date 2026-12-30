@@ -283,7 +283,9 @@ Regras fixas (não configuráveis por policy):
 
   **A linha inteira.** O `guard` **MUST** avaliar cada comando da linha (`;`, `&&`, `|`, quebra de linha, `$(...)`), e não só o primeiro; o que ele não consegue ler com certeza é negado. Texto entre aspas ou num `<<'FIM'` é dado, não comando.
 
-  **Git e PR permitidos.** É permitido o que não perde trabalho nem sai do repositório: `status/log/diff/show`; `fetch`; criar, listar e trocar de ramo (`branch`, `switch`, `checkout -b`); `pull` e `merge` com `--ff-only`; `push` para `origin` sem forçar nem apagar; ler o próprio repositório no GitHub e abrir ou editar PR nele. **MUST NOT**: forçar envio, apagar ramo, enviar a outro remoto, fazer merge de PR. `git push` obedece aos mesmos freios de `cosmos sync`: `runtime/PAUSED` e itens `local_only` (Acervo §4.1) o suspendem.
+  **Git e PR permitidos.** É permitido o que não perde trabalho nem sai do repositório: `status/log/diff/show`; `fetch`; criar, listar e trocar de ramo (`branch`, `switch`, `checkout -b`); `pull` e `merge` com `--ff-only`; `push` para `origin` sem forçar nem apagar; ler o próprio repositório no GitHub e abrir ou editar PR nele. **MUST NOT**: forçar envio, apagar ramo, enviar a outro remoto. `git push` obedece aos mesmos freios de `cosmos sync`: `runtime/PAUSED` e itens `local_only` (Acervo §4.1) o suspendem.
+
+  **Merge de PR.** Só a pedido do proprietário, e a confirmação dele **MUST** ser dada num aviso da plataforma, fora da conversa: assim um texto guardado no cérebro não consegue aprovar nada. O aviso **MUST** alertar quando o PR muda protected path, apaga arquivo ou não pôde ser conferido. O comando vem sozinho na linha. Onde não há pessoa para confirmar (worker, automação), é negado.
 
   **Casos mínimos de negação.** A allowlist é *default-deny*: o que não está nela não roda. Esta tabela não é o mecanismo — é o **conjunto mínimo de casos** que AT-20 e AT-22 exercitam, e é o que dá sentido a "a mesma suíte de casos" do AT-22. Uma implementação que negue menos que isto não é conforme.
 

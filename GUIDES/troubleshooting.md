@@ -44,7 +44,9 @@ pip install -r TOOLING/requirements.txt
 
 Dentro do cérebro, o guard aceita `bin/cosmos ...`, leitura de arquivos e o Git do dia a dia: criar e
 trocar de ramo, enviar sem forçar, abrir PR. `python bin/cosmos`, `git commit` direto, envio forçado,
-apagar ramo e gravar arquivo com `>` são negados. O merge do PR é seu, no GitHub.
+apagar ramo e gravar arquivo com `>` são negados. Para o merge
+de um PR, peça: o Claude Code mostra um aviso, com alerta se o PR mudar as proteções ou apagar arquivos, e
+só segue com o seu sim.
 Na primeira abertura, o Claude Code pede para confiar na pasta e aprovar os hooks: aprove.
 
 ## No Windows, só a primeira linha do texto foi gravada

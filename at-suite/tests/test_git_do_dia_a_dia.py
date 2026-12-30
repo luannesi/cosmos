@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 
@@ -65,10 +66,14 @@ def test_mudanca_protegida_espera_um_pr(nuvem):
 
 
 def hook(pasta, comando: str) -> str:
+    return decisao(pasta, comando)["permissionDecision"]
+
+
+def decisao(pasta, comando: str, **ambiente) -> dict:
     evento = {"cwd": str(pasta), "tool_name": "Bash", "tool_input": {"command": comando}}
     p = subprocess.run([sys.executable, str(pasta / ".claude/hooks/guard.py")],
-                       input=json.dumps(evento), text=True, capture_output=True, cwd=pasta)
-    return json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"]
+                       input=json.dumps(evento), text=True, capture_output=True, cwd=pasta, env={**os.environ, **ambiente})
+    return json.loads(p.stdout)["hookSpecificOutput"]
 
 
 def test_hook_libera_o_dia_a_dia_e_le_a_linha_inteira(nuvem):
@@ -76,7 +81,7 @@ def test_hook_libera_o_dia_a_dia_e_le_a_linha_inteira(nuvem):
     for comando in ("git switch -c claude/outra", "git push -u origin claude/outra",
                     f"cd '{pasta}' && bin/cosmos sync"):
         assert hook(pasta, comando) == "allow", comando
-    for comando in ("ls; rm -rf inbox", "ls\nrm -rf inbox", "git push --force", "gh pr merge 1"):
+    for comando in ("ls; rm -rf inbox", "ls\nrm -rf inbox", "git push --force", "ls; gh pr merge 1"):
         assert hook(pasta, comando) == "deny", comando
 
 
@@ -90,3 +95,27 @@ def test_git_push_obedece_aos_freios_do_sync(nuvem):
         identity=HUMAN, expect_ok=True)
     git(pasta, "remote", "set-url", "origin", "https://example.invalid/dona/cerebro.git")
     assert hook(pasta, "git push origin claude/sessao") == "deny"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="o `gh` de mentira é um script de shell")
+@pytest.mark.parametrize("arquivos,trechos", [
+    ([["modified", "wiki/a.md", "wiki/a.md"]], ["1 arquivo(s), nenhum protegido"]),
+    ([["modified", "AGENTS.md", "AGENTS.md"]], ["ALERTA", "crítica", "AGENTS.md"]),
+    ([["renamed", "wiki/x.py", "tools/x.py"]], ["ALERTA", "tools/x.py"]),
+    ([["removed", "wiki/a.md", "wiki/a.md"]], ["ALERTA", "apaga 1"]),
+    ([], ["ALERTA", "não consegui conferir"]),
+])
+def test_merge_de_pr_pede_confirmacao(nuvem, tmp_path, arquivos, trechos):
+    cli, pasta, _ = nuvem
+    falso = tmp_path / "bin"
+    falso.mkdir()
+    (falso / "gh").write_text("#!/bin/sh\ncat <<'FIM'\n" + "".join(json.dumps(a) + "\n" for a in arquivos)
+                              + "FIM\n", encoding="utf-8")
+    (falso / "gh").chmod(0o755)
+    caminho = {"PATH": f"{falso}{os.pathsep}{os.environ['PATH']}"}
+    r = decisao(pasta, "gh pr merge 7", **caminho)
+    assert r["permissionDecision"] == "ask"
+    assert all(t in r["permissionDecisionReason"] for t in trechos)
+    assert cli("guard", "--", "gh", "pr", "merge", "7", identity=CLOUD).denied, "worker não confirma"
+    cli("pause", "--reason", "teste", identity=HUMAN, expect_ok=True)
+    assert hook(pasta, "gh pr merge 7") == "deny"

@@ -56,6 +56,10 @@ class Negado(Exception):
     pass
 
 
+class PedeConfirmacao(Exception):
+    """Só segue com o sim de uma pessoa, dado fora da conversa. Leva o número do PR."""
+
+
 class Palavra(str):
     """
     Uma palavra da linha. `aberta`: tem um valor que só o shell conhece.
@@ -317,6 +321,12 @@ def _ler_opcoes(args: list[str], com_valor: set[str], sem_valor: set[str]
 
 
 def _gh(args: list[Palavra], repositorio: str) -> None:
+    if args[:2] == ["pr", "merge"]:
+        _, soltos = _ler_opcoes(args[2:], {"-t", "--subject", "-b", "--body"},
+                                {"-m", "--merge", "-s", "--squash", "-r", "--rebase"})
+        if len(soltos) != 1 or not re.fullmatch(r"\d+", soltos[0]):
+            raise Negado("`gh pr merge` sem o número do PR")
+        raise PedeConfirmacao(soltos[0])
     if args[:1] == ["pr"] and args[1:2] and args[1] in GH_PR:
         _ler_opcoes(args[2:], GH_PR_COM_VALOR, GH_PR_SEM_VALOR)
         return
@@ -339,6 +349,8 @@ def _gh(args: list[Palavra], repositorio: str) -> None:
     if metodo == "GET" or (metodo == "POST" and m[2] == "pulls") \
             or (metodo == "PATCH" and re.fullmatch(r"pulls/\d+", m[2])):
         return
+    if metodo == "PUT" and (pr := re.fullmatch(r"pulls/(\d+)/merge", m[2])):
+        raise PedeConfirmacao(pr[1])
     raise Negado(f"`gh api` {metodo} em `{m[2]}`; do GitHub, só leitura e abrir ou editar PR (§16)")
 
 
@@ -389,6 +401,22 @@ def envia(argv: list[str], powershell: bool = False) -> bool:
         return False
 
 
+def pr_a_mesclar(argv: list[str], repositorio: str = "", powershell: bool = False) -> int | None:
+    """
+    O PR que a linha mescla, ou None. O merge vem sozinho na linha: quem confirma
+    precisa saber exatamente ao que está dizendo sim.
+    """
+    try:
+        comandos = separar(_linha(argv), powershell)
+        if len(comandos) == 1:
+            _simples(comandos[0], None, repositorio)
+    except PedeConfirmacao as exc:
+        return int(str(exc))
+    except Negado:
+        pass
+    return None
+
+
 def resumo(argv: list[str]) -> str:
     """
     O comando sem o conteúdo, para o ledger (§17.5): `cosmos note create`, nunca
@@ -428,4 +456,7 @@ def avaliar_comando(argv: list[str], raiz: Path | None = None, repositorio: str 
             _simples(c, raiz, repositorio)
     except Negado as exc:
         return False, f"fora da allowlist: {exc}"
+    except PedeConfirmacao:
+        return False, ("fora da allowlist: merge de PR só com a confirmação de uma pessoa, e "
+                       "sozinho na linha (§16)")
     return True, ""

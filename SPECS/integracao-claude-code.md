@@ -354,7 +354,7 @@ A classe é mudada por ação humana quando o hardware mudar; o validador alerta
 | Hook | Script | Função (contrato) |
 |---|---|---|
 | `SessionStart` | `python .claude/hooks/session_start.py` → `cosmos context --surface <superfície>` | Session Protocol início |
-| `PreToolUse` (Write/Edit/Bash) | `python .claude/hooks/guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED ou com itens `local_only`; nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT |
+| `PreToolUse` (Write/Edit/Bash) | `python .claude/hooks/guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED ou com itens `local_only`; responde `ask` ao merge de PR, e o Claude Code pede a confirmação à pessoa em qualquer modo de permissão; nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT |
 | `PostToolUse` (Bash `cosmos *`) | `cosmos audit append` | EVT para toda escrita via CLI (os trailers são injetados **antes** do commit por `cosmos commit`; `git commit` direto não é permitido a agentes) |
 | `Stop` | `cosmos run checkpoint` | checkpoint do RUN ativo ao fim de cada turno |
 | `SessionEnd` | `cosmos session close` | Session Protocol encerramento; HND se houver trabalho aberto |

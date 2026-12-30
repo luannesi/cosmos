@@ -218,6 +218,7 @@ def _parser_do_runtime(sub) -> None:
 
     p = sub.add_parser("guard", help="decide se um agente pode executar um comando")
     p.add_argument("--actor"); p.add_argument("--surface"); p.add_argument("--tool")
+    p.add_argument("--ask", action="store_true", help="há uma pessoa para confirmar")
     p.add_argument("--resource"); p.add_argument("--action")
     p.add_argument("argv", nargs=argparse.REMAINDER)
 
