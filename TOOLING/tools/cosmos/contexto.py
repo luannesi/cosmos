@@ -32,12 +32,13 @@ def montar(repo: Path, *, executor: str = "local", task: str = "",
 
     # Runtime §23: o Área State entra no INÍCIO de todo contexto de agente.
     # É o que responde "sobre o que estamos falando" antes de qualquer entidade.
-    slug = area
-    if not slug and task:
+    mapa_areas = areas.mapa(repo)
+    slugs = [mapa_areas.atual(area)] if area else []
+    if not slugs and task:
         p_t = entidades.achar(repo, task)
         if p_t:
-            slug = areas.da_entidade(repo, yamlio.ler(p_t)[0])
-    if slug:
+            slugs = mapa_areas.de(yamlio.ler(p_t)[0])
+    for slug in slugs:
         st = areas.ler(repo, slug)
         if st:
             ctx["state"].append({"area": slug, "title": st.get("title"),
@@ -65,6 +66,10 @@ def montar(repo: Path, *, executor: str = "local", task: str = "",
         except Exception:
             continue
 
+        # §9.2: área arquivada não entra sem ser pedida
+        if not (task or source) and mapa_areas.dorme(fm) \
+                and not set(slugs) & set(mapa_areas.de(fm)):
+            continue
         # §16: local_only nunca entra em contexto de executor nuvem
         if fm.get("privacy") == "local_only" and executor == "cloud":
             continue

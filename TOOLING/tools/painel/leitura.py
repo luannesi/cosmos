@@ -21,7 +21,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from ..cosmos import gitops, ids, ledger, saude, yamlio
+from ..cosmos import areas as areas_da_vida, gitops, ids, ledger, registros, saude, yamlio
 
 DIAS_PARADO = 90
 DIAS_INBOX = 7
@@ -35,7 +35,7 @@ ENCERRADO = {"done", "cancelled", "canceled", "archived", "closed", "resolved", 
              "expired", "abandoned", "materialized", "decided"}
 COM_PRAZO = {"task", "project", "milestone", "deadline", "deliverable"}
 PRIORIDADE = {"critical": 0, "urgent": 0, "high": 1, "normal": 2, "medium": 2, "low": 3}
-GRUPOS = ["atrasado", "hoje", "aprovacao", "tarefa", "inbox", "decisao", "rascunho"]
+GRUPOS = ["atrasado", "hoje", "aprovacao", "tarefa", "habito", "inbox", "decisao", "rascunho"]
 
 _ID = re.compile(r"\b[A-Z]{2,4}-\d{8}-[" + ids.ALFABETO + r"]{6}\b")
 _PALAVRA = re.compile(r"[^\W\d_]{4,}")
@@ -147,6 +147,7 @@ class Leitor:
         hoje = _dt.date.today()
         areas, itens, ilegiveis = {}, {}, []
         crus: dict[str, dict] = {}
+        estados: dict[str, dict] = {}
         for rel, (_, dados) in self._arquivos.items():
             if "erro" in dados:
                 ilegiveis.append({"caminho": rel, "motivo": dados["erro"]})
@@ -154,8 +155,10 @@ class Leitor:
             fm = dados["fm"]
             if rel.endswith("/state.md"):
                 slug = rel.split("/")[1]
+                estados[slug] = fm
                 areas[slug] = {"slug": slug, "titulo": str(fm.get("title") or slug),
-                               "narrativa": str(fm.get("narrative") or ""), "declarada": True}
+                               "narrativa": str(fm.get("narrative") or ""), "declarada": True,
+                               "arquivada": fm.get("status") == "archived"}
                 continue
             eid = ids.id_do_nome(Path(rel).name)
             crus[eid] = dados
@@ -166,7 +169,6 @@ class Leitor:
                 "autoridade": str(fm.get("authority") or ""),
                 "prioridade": str(fm.get("priority") or ""),
                 "projeto": str(fm.get("project") or ""),
-                "area": str(fm.get("area") or ""),
                 "prazo": _dia_local(_data(fm.get("due_date"))),
                 "criado": _data(fm.get("created_at")),
                 "atualizado": _data(fm.get("updated_at")) or _data(fm.get("created_at")),
@@ -177,12 +179,19 @@ class Leitor:
                 "no_mapa": not rel.startswith("runtime/"),
             }
 
-        for it in itens.values():       # área herdada do projeto, como em `areas.da_entidade`
-            if not it["area"] and it["projeto"] in itens:
-                it["area"] = itens[it["projeto"]]["area"]
-            if it["area"] and it["area"] not in areas:
-                areas[it["area"]] = {"slug": it["area"], "titulo": it["area"],
-                                     "narrativa": "", "declarada": False}
+        mapa = areas_da_vida.Mapa(estados, {i: d["fm"] for i, d in crus.items()
+                                            if itens[i]["tipo"] == "project"})
+        for eid, it in itens.items():
+            fm, corpo = crus[eid]["fm"], crus[eid]["corpo"]
+            it["areas"] = mapa.de(fm)
+            # O território é o da primeira área em uso; sem nenhuma, o da principal.
+            em_uso = [a for a in it["areas"] if not mapa.arquivada(a)]
+            it["area"] = next(iter(em_uso or it["areas"]), "")
+            it["arquivado"] = it["arquivado"] or mapa.dorme(fm) or it["situacao"] == "archived"
+            it["resumo"] = registros.resumo(fm, corpo, hoje) if it["tipo"] in registros.TIPOS else None
+            for slug in it["areas"]:
+                areas.setdefault(slug, {"slug": slug, "titulo": slug, "narrativa": "",
+                                        "declarada": False, "arquivada": False})
 
         ligacoes, quebradas, aproveitados = self._ligar(itens, crus)
         for it in itens.values():
@@ -244,6 +253,9 @@ class Leitor:
                 grupo = "aprovacao"
             elif tipo == "task":
                 grupo = "tarefa"
+            elif (tipo == "habit" and it["situacao"] == "active" and it["resumo"]["last"] < hoje.isoformat()
+                  and it["resumo"]["this_week"] < it["resumo"]["times_per_week"]):
+                grupo = "habito"        # falta nesta semana, e hoje ainda não foi
             elif tipo == "inbox" and it["id"] not in aproveitados:
                 grupo = "inbox"         # citado como fonte = já virou outra coisa
             elif tipo == "decision" and it["situacao"] == "proposed":
@@ -344,15 +356,14 @@ class Leitor:
     @staticmethod
     def _por_area(est: dict) -> list[dict]:
         linhas = {a["slug"]: {"slug": a["slug"], "titulo": a["titulo"], "itens": 0, "abertos": 0,
-                              "atrasados": 0, "ultimo": ""} for a in est["areas"]}
+                              "atrasados": 0, "ultimo": ""}
+                  for a in est["areas"] if not a["arquivada"]}
         for it in est["itens"]:
-            linha = linhas.get(it["area"])
-            if not linha or it["arquivado"]:
-                continue
-            linha["itens"] += 1
-            linha["abertos"] += bool(it["grupo"])
-            linha["atrasados"] += it["grupo"] == "atrasado"
-            linha["ultimo"] = max(linha["ultimo"], it["dia"])
+            for linha in (linhas[a] for a in it["areas"] if a in linhas and not it["arquivado"]):
+                linha["itens"] += 1
+                linha["abertos"] += bool(it["grupo"])
+                linha["atrasados"] += it["grupo"] == "atrasado"
+                linha["ultimo"] = max(linha["ultimo"], it["dia"])
         return list(linhas.values())
 
     def _sugerir(self, est: dict, limite: int = 8, minimo: float = 0.14) -> list[dict]:

@@ -6,7 +6,7 @@ A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do c�
 
 Formato do cérebro: 2, o mesmo da v0.2.0.
 
-- O agente cria e troca de ramo, envia sem forçar e abre PR; forçar, apagar ramo, e reescrever histórico seguem negados
+- O agente cria e troca de ramo, envia sem forçar e abre PR; forçar, apagar ramo e reescrever histórico seguem negados
 - O agente faz merge de PR quando você pede, depois de um aviso que você confirma; o aviso alerta se o PR muda as proteções ou apaga arquivos
 - `cosmos sync` entrega na branch principal o que a sessão na nuvem salvou no ramo dela
 - A instalação registra o e-mail que o Claude usa na nuvem; antes, criar nota pelo app falhava
@@ -15,6 +15,25 @@ Formato do cérebro: 2, o mesmo da v0.2.0.
 - Texto de nota com `>` não é mais confundido com gravação de arquivo
 - Roteiro de instalação pelo celular
 - Para receber num cérebro existente, `cosmos upgrade`; confira também o e-mail da nuvem em `GUIDES/troubleshooting.md`
+
+## v0.4.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0. Acervo 1.3.
+
+- Um item pode estar em mais de uma área: `--other-areas familia,financas`
+- `cosmos area rename` troca o nome da área e o nome antigo continua a valer; `cosmos area archive` a tira das listas sem apagar nada
+- Pessoas (`cosmos person`) e hábitos (`cosmos habit`), com registros por dia, e o comando `/habito`
+- Duas máquinas que mexem na mesma área, pessoa ou hábito não geram mais conflito quando mudaram coisas diferentes
+- O painel mostra as várias áreas, os hábitos que faltam na semana e o último registro de cada pessoa
+- `--area` recusa área que não existe
+- Cérebros da v0.2.0 recebem tudo isso com `cosmos upgrade`; nenhum arquivo seu muda
+
+## v0.3.0
+
+Formato do cérebro: 2, sem migração. Acervo 1.2.
+
+- `cosmos inbox pull` traz para o inbox as capturas do Klip e as notas de reunião do Tawk, lidas do repositório de cada app. A transcrição das reuniões não entra. Veja [GUIDES/captura-celular.md](GUIDES/captura-celular.md)
+- `/dia` e `/triagem` buscam as capturas novas antes de começar
 
 ## v0.2.0
 

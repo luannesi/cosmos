@@ -12,7 +12,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import (cmd_acervo as acervo, cmd_runtime as runtime, episodico, gitops, grafo, ids,
+from . import (captura, cmd_acervo as acervo, cmd_runtime as runtime, episodico, gitops, grafo, ids,
                indice, ledger, migracao)
 from .repo import ErroCosmos, Identidade, achar_repo
 
@@ -26,6 +26,8 @@ OPERACOES = {
     "automation": ("promote", "demote", "sync"),
     "handoff": ("close",),
     "task": ("claim", "release"),
+    "person": ("log",),
+    "habit": ("log",),
 }
 
 
@@ -53,19 +55,36 @@ def _grupo(sub, nome: str, ajuda: str):
 
 def _parser_de_entidade(sub, tipo: str) -> None:
     s = _grupo(sub, tipo, f"entidades do tipo {tipo}")
-    acervo._add_campos(s.add_parser("create"))
-    u = s.add_parser("update"); u.add_argument("id"); acervo._add_campos(u)
+    u = s.add_parser("update"); u.add_argument("id")
+    for q in (s.add_parser("create"), u):
+        acervo._add_campos(q)
+        if tipo == "person":
+            q.add_argument("--relationship", help="quem é para você: mãe, dentista, colega")
+            q.add_argument("--birthday", help="AAAA-MM-DD ou MM-DD")
+        if tipo == "habit":
+            q.add_argument("--times-per-week", dest="times_per_week", type=int,
+                           choices=range(1, 8), help="padrão: 7, todo dia")
     s.add_parser("show").add_argument("id")
-    s.add_parser("list")
+    q = s.add_parser("list"); q.add_argument("--area")
+    q.add_argument("--all", dest="todas", action="store_true",
+                   help="inclui o que é de áreas arquivadas")
     for nome in OPERACOES.get(tipo, ()):
         q = s.add_parser(nome)
         q.add_argument("id", nargs="?" if (tipo, nome) == ("automation", "sync") else None)
         if tipo == "approval":
             q.add_argument("--note")
+        if nome == "log":
+            q.add_argument("--date", help="AAAA-MM-DD (padrão: hoje)")
+            q.add_argument("--text", required=tipo == "person")
 
     if tipo == "inbox":
         q = s.add_parser("add"); q.add_argument("--text", required=True)
         q.add_argument("--sensitive", choices=["yes", "no"])
+        q = s.add_parser("connect"); q.add_argument("app", choices=sorted(captura.APPS))
+        q.add_argument("url"); q.add_argument("--since")
+        q.add_argument("--sensitive", choices=["yes", "no"])
+        s.add_parser("disconnect").add_argument("app", choices=sorted(captura.APPS))
+        s.add_parser("pull")
     if tipo == "session":
         s.add_parser("open"); s.add_parser("close")
     if tipo == "risk":
@@ -123,9 +142,14 @@ def _parser_do_acervo(sub) -> None:
     s = _grupo(sub, "area", "áreas da vida ou do trabalho")
     q = s.add_parser("create"); q.add_argument("slug"); q.add_argument("--title")
     q.add_argument("--owner-agent", dest="owner_agent")
+    q = s.add_parser("rename"); q.add_argument("slug"); q.add_argument("novo", nargs="?")
+    q.add_argument("--title")
+    s.add_parser("archive").add_argument("slug")
+    s.add_parser("unarchive").add_argument("slug")
     s.add_parser("sync").add_argument("slug", nargs="?")
     s.add_parser("show").add_argument("slug")
-    s.add_parser("list")
+    s.add_parser("list").add_argument("--all", dest="todas", action="store_true",
+                                      help="inclui as arquivadas")
 
     s = _grupo(sub, "id", "gera um identificador")
     s.add_parser("new").add_argument("tipo", choices=TIPOS)
@@ -264,6 +288,7 @@ def _entidade(repo: Path, ident: Identidade, args) -> None:
     tipo, sub = args.comando, args.sub
     proprias = {
         ("inbox", "add"): acervo.cmd_inbox_add,
+        **{("inbox", s): acervo.cmd_inbox_captura for s in ("connect", "disconnect", "pull")},
         ("run", "merge"): acervo.cmd_run,
         ("run", "reset"): acervo.cmd_run,
         ("run", "repair"): acervo.cmd_run,
@@ -276,6 +301,8 @@ def _entidade(repo: Path, ident: Identidade, args) -> None:
         ("session", "open"): runtime.cmd_session,
         ("session", "close"): runtime.cmd_session,
         ("handoff", "close"): runtime.cmd_handoff_close,
+        ("person", "log"): lambda r, i, a: acervo.cmd_log(r, i, tipo, a),
+        ("habit", "log"): lambda r, i, a: acervo.cmd_log(r, i, tipo, a),
         ("risk", "eval"): lambda r, _i, a: runtime.cmd_risk_eval(r, a),
         **{("approval", s): runtime.cmd_approval for s in OPERACOES["approval"]},
         **{("automation", s): runtime.cmd_automation for s in OPERACOES["automation"]},

@@ -117,6 +117,11 @@ def lados_do_conflito(repo: Path, rel: str) -> tuple[str, str]:
                      for lado in ("--ours", "--theirs"))
 
 
+def versoes_do_conflito(repo: Path, rel: str) -> tuple[str, str, str]:
+    """A versão em comum (vazia, se não houve), a nossa e a deles."""
+    return tuple(git(repo, "show", f":{e}:{rel}").stdout for e in (1, 2, 3))
+
+
 def mesmo_upgrade(repo: Path, rel: str) -> bool:
     """Duas máquinas fizeram o mesmo upgrade: só o horário difere."""
     lados = [[l for l in git(repo, "show", f":{e}:{rel}").stdout.splitlines()

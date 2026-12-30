@@ -33,6 +33,7 @@ Abra a IA na pasta do **cérebro**.
 | Escrever uma ideia que vale manter | `/nota` |
 | Registrar uma decisão, uma reunião ou uma tarefa | `/decidi`, `/reuniao`, `/tarefas` |
 | Lembrar o que sabe de uma pessoa ou assunto | `/quem` |
+| Marcar um hábito feito ou ver como vão | `/habito` |
 
 Também funciona pedir com as suas palavras: "guarda esse documento", "transforma isso em skill", "mostra o mapa do meu cérebro".
 
@@ -48,6 +49,7 @@ Para ver tudo no navegador, rode `bin/cosmos panel` na pasta do cérebro. No Win
 | `areas/` | partes da vida que você acompanha sempre |
 | `projects/`, `tasks/` | o que tem fim |
 | `decisions/`, `meetings/` | decisões e conversas |
+| `people/`, `habits/` | pessoas e hábitos, com registros por dia |
 | `resources/`, `archive/` | apoio e o que ficou inativo |
 
 Algo não funcionou? Veja [solução de problemas](../GUIDES/troubleshooting.md).

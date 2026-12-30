@@ -20,7 +20,7 @@ PREFIXOS = {
     "session": "SES", "document": "DOC", "meeting": "MTG", "risk": "RSK",
     "milestone": "MS", "deliverable": "DLV", "dependency": "DEP",
     "deadline": "DL", "event": "EVT", "inbox": "INB", "tec": "TEC",
-    "note": "NTE",
+    "note": "NTE", "person": "PER", "habit": "HAB",
 }
 TIPO_POR_PREFIXO = {v: k for k, v in PREFIXOS.items()}
 
@@ -32,7 +32,7 @@ PASTAS = {
     "document": "contracts", "meeting": "meetings", "risk": "risks",
     "milestone": "milestones", "deliverable": "deliverables",
     "dependency": "dependencies", "deadline": "deadlines", "inbox": "inbox",
-    "tec": "decisions", "note": "wiki",
+    "tec": "decisions", "note": "wiki", "person": "people", "habit": "habits",
 }
 
 # §8.3 — vocabulário fechado de motivo de bloqueio

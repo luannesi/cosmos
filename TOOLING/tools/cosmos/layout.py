@@ -20,7 +20,7 @@ TAG = "v0.5.0"          # tag deste toolchain; `cosmos health` a compara com too
 PASTAS = [
     "inbox", "sources", "wiki", "areas", "resources", "projects", "tasks",
     "milestones", "risks", "dependencies", "deliverables", "meetings",
-    "decisions", "contracts", "deadlines", "reports", "archive",
+    "decisions", "contracts", "deadlines", "people", "habits", "reports", "archive",
     "metadata/schemas", "metadata/registries", "metadata/policies",
     "runtime/runs", "runtime/approvals", "runtime/handoffs", "runtime/sessions",
     "runtime/automations", "runtime/policies", "runtime/agents",
@@ -143,8 +143,36 @@ refine a nota existente em vez de duplicar.
 # areas/ — áreas
 
 Responsabilidades contínuas, sem data final (carreira, saúde, finanças,
-família). Cada área tem um agente dono no runtime. Criar: `cosmos area create
-<slug> --title "..."`.
+família). Cada área tem um agente dono no runtime.
+
+- Criar: `cosmos area create <slug> --title "..."`
+- Renomear: `cosmos area rename <slug> <novo-slug> --title "..."`. O nome antigo
+  continua a apontar para ela.
+- Guardar o que não pede mais atenção: `cosmos area archive <slug>`. Nada é
+  apagado, e `cosmos area unarchive <slug>` traz de volta.
+
+Um assunto em mais de uma área: `--area saude --other-areas familia,financas`.
+""",
+    "people": """\
+# people/ — pessoas
+
+Quem importa para você: uma pessoa (`PER`) por arquivo, com o que vale lembrar e
+os registros de cada conversa. Cite-a em qualquer nota com `[[PER-...]]`.
+
+- Criar: `cosmos person create --title "<nome>" --relationship "<quem é>"`
+- Registrar: `cosmos person log <PER-...> --text "<o que aconteceu>"`
+
+O nome vai no nome do arquivo. Para deixá-lo só dentro dele, use `--sensitive yes`.
+""",
+    "habits": """\
+# habits/ — hábitos
+
+O que você quer repetir: um hábito (`HAB`) por arquivo, com os dias em que foi
+feito.
+
+- Criar: `cosmos habit create --title "<hábito>" --times-per-week 3 --area <slug>`
+- Marcar: `cosmos habit log <HAB-...>`; outro dia, com `--date AAAA-MM-DD`
+- Pausar: `cosmos habit update <HAB-...> --field status=paused`
 """,
     "resources": """\
 # resources/ — recursos
@@ -223,6 +251,15 @@ SCHEMAS = {
         "properties": {"executors": {"type": "array", "items": {
             "type": "object", "required": ["id", "git_identity"],
             "additionalProperties": True}}},
+    },
+    "capture.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object", "additionalProperties": False, "required": ["apps"],
+        "properties": {"apps": {"type": "object", "additionalProperties": {
+            "type": "object", "additionalProperties": False, "required": ["url", "since"],
+            "properties": {"url": {"type": "string"},
+                           "since": {"type": "string", "pattern": r"^\d{4}-\d\d-\d\d$"},
+                           "sensitive": {"type": "boolean"}}}}},
     },
     "approval.schema.json": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
