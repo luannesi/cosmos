@@ -27,6 +27,7 @@ quando você precisar deles.
 |---|---|---|
 | Manhã | `/dia` | a IA mostra onde você parou, o que tem prazo e o que está parado |
 | Durante o dia | `/captura` | a ideia vai para o `inbox/`, sem organizar |
+| Longe do computador | Klip ou Tawk, no celular | a captura [entra no inbox](./captura-celular.md) no próximo `/dia` ou `/triagem` |
 | Quando quiser | `/triagem` | cada item vira nota, fonte, tarefa ou arquivo |
 | Antes de uma conversa | `/quem` | contexto sobre a pessoa ou o tema |
 | Noite | `/fim` | aprendizados viram notas; decisões e tarefas são gravadas |
