@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.cosmos.guarda import avaliar_comando, envia, resumo  # noqa: E402
+from tools.cosmos.guarda import avaliar_comando, caminho_do_git_bash, envia, resumo  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent
 
@@ -28,7 +28,7 @@ def passa(linha: str, **kw) -> bool:
     "gh api 'repos/dona/cerebro/pulls?state=open&per_page=5'",
     "gh api -X PATCH repos/dona/cerebro/pulls/3 -f title=y",
     "gh pr create -t x -b \"$(cat <<'FIM'\numa > outra; `x`\nFIM\n)\"",
-    f"cd {RAIZ} && bin/cosmos sync", f'cd "{RAIZ}" && bin/cosmos commit -m x && git push',
+    f"cd '{RAIZ.as_posix()}' && bin/cosmos sync", f'cd "{RAIZ}" && bin/cosmos commit -m x && git push',
     'bin/cosmos note create --title "a > b; rm -rf x && y" --body \'$(z)\'',
     "bin/cosmos note list 2>&1 | head -5", "bin/cosmos status 2>/dev/null",
     "bin/cosmos note create --title x --body - <<'FIM'\nlinha; rm -rf x\n`crase` > $(y)\nFIM",
@@ -95,3 +95,10 @@ def test_envia_e_resumo():
     assert not envia(["git status"]) and not envia(['echo "git push"'])
     assert resumo(["bin/cosmos note create --title segredo"]) == "cosmos note create"
     assert resumo(["gh pr create --title segredo"]) == "gh pr create"
+
+
+def test_cd_no_git_bash_do_windows():
+    assert caminho_do_git_bash("/d/meu/cerebro") == "d:/meu/cerebro"
+    assert caminho_do_git_bash("/dados/cerebro") == "/dados/cerebro"
+    if sys.platform == "win32":
+        assert passa(f"cd '/{RAIZ.drive[0].lower()}{RAIZ.as_posix()[2:]}' && bin/cosmos sync")

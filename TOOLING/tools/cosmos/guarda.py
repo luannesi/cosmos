@@ -14,6 +14,7 @@ arbitrário sem passar pela CLI, e toda operação de Git que possa perder traba
 """
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from pathlib import Path
@@ -341,6 +342,11 @@ def _gh(args: list[Palavra], repositorio: str) -> None:
     raise Negado(f"`gh api` {metodo} em `{m[2]}`; do GitHub, só leitura e abrir ou editar PR (§16)")
 
 
+def caminho_do_git_bash(caminho: str) -> str:
+    """No Git Bash, `/d/cerebro` é `D:/cerebro`."""
+    return re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", caminho)
+
+
 def _simples(palavras: list[Palavra], raiz: Path | None, repositorio: str) -> None:
     nome, args = palavras[0], palavras[1:]
     if nome.aberta:
@@ -353,8 +359,8 @@ def _simples(palavras: list[Palavra], raiz: Path | None, repositorio: str) -> No
         return _gh(args, repositorio)
     if nome == "cd":
         # Só para a raiz: em outra pasta, `bin/cosmos` seria outro programa.
-        if raiz and len(args) == 1 and Path(args[0]).is_absolute() \
-                and Path(args[0]).resolve() == raiz.resolve():
+        alvo = Path(caminho_do_git_bash(args[0]) if os.name == "nt" else args[0]) if len(args) == 1 else None
+        if raiz and alvo and alvo.is_absolute() and alvo.resolve() == raiz.resolve():
             return
         raise Negado("`cd` para fora da raiz do cérebro")
     if nome not in LEITORES:
