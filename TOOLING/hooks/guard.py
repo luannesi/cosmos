@@ -21,10 +21,10 @@ import subprocess
 import sys
 
 
-def decidir(negar: bool, motivo: str) -> None:
+def decidir(negar: bool, motivo: str, perguntar: bool = False) -> None:
     saida = {"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
-        "permissionDecision": "deny" if negar else "allow",
+        "permissionDecision": "deny" if negar else "ask" if perguntar else "allow",
         "permissionDecisionReason": motivo or "permitido pelo guard do cosmos",
     }}
     # ensure_ascii: o stdout do hook no Windows costuma ser cp1252; um caractere fora dele
@@ -66,7 +66,8 @@ def main() -> None:
     argv: list[str] = ["--actor", ator]
     if ferramenta in ("Bash", "PowerShell"):
         comando = entrada.get("command") or ""
-        argv += ["--", *comando.split()]
+        # A linha vai inteira: quebra de linha e aspas decidem onde cada comando termina.
+        argv += ["--tool", ferramenta, "--ask", "--", comando]
     elif ferramenta in ("Write", "Edit", "NotebookEdit"):
         alvo = entrada.get("file_path") or entrada.get("path") or ""
         try:
@@ -83,7 +84,12 @@ def main() -> None:
     if p.returncode != 0:
         decidir(True, (p.stderr or p.stdout).strip().splitlines()[-1]
                 if (p.stderr or p.stdout).strip() else "negado pelo guard")
-    decidir(False, "")
+    try:
+        pergunta = json.loads(p.stdout).get("ask", "")
+    except (ValueError, AttributeError):
+        decidir(True, "resposta do guard que o hook não entende")
+    # "ask" abre a confirmação do próprio Claude Code, que o modelo não responde.
+    decidir(False, pergunta, perguntar=bool(pergunta))
 
 
 if __name__ == "__main__":

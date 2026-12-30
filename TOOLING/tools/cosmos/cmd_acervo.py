@@ -984,7 +984,7 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
     """
     §17.3: único caminho de sincronização de agentes. Implementa a tabela de
     precedência e NUNCA deixa marcador de conflito. Depois de convergir, publica
-    no remoto: o agente não tem `git push` (Runtime §16), então este é o caminho.
+    no ramo atual e, se quem age é um executor, entrega também na principal (§18).
     Nunca com `--force` nem rebase; PAUSED suspende só a publicação.
     """
     gitops.git(repo, "add", "-A")
@@ -1149,19 +1149,46 @@ def _acertar_areas(repo: Path, ident: Identidade, finais: dict[str, str]) -> Non
     commit(repo, ident, "acerta as áreas depois do sync")
 
 
+def impede_envio(repo: Path) -> str:
+    """Por que nada pode sair desta máquina agora, ou vazio."""
+    if (repo / "runtime" / "PAUSED").exists():
+        return "runtime pausado"
+    if presos := entidades.presos_a_esta_maquina(repo):
+        return (f"{len(presos)} itens `local_only` ({', '.join(presos[:5])}) e o remoto "
+                "fica fora desta máquina (§4.1): nada foi enviado")
+    return ""
+
+
 def _publicar(repo: Path) -> dict:
     """Push fast-forward de HEAD para origin. Falha não é erro de sync: o estado
     local já convergiu, e a próxima chamada reavalia."""
-    if (repo / "runtime" / "PAUSED").exists():
-        return {"pushed": False, "push_reason": "runtime pausado"}
-    if presos := entidades.presos_a_esta_maquina(repo):
-        return {"pushed": False, "push_reason": f"{len(presos)} itens `local_only` "
-                f"({', '.join(presos[:5])}) e o remoto fica fora desta máquina (§4.1): "
-                "nada foi enviado"}
+    if motivo := impede_envio(repo):
+        return {"pushed": False, "push_reason": motivo}
     p = gitops.git(repo, "push", "-q", "origin", "HEAD")
     if p.returncode != 0:
         return {"pushed": False, "push_reason": p.stderr.strip() or "push rejeitado"}
-    return {"pushed": True}
+    return {"pushed": True, **_entregar(repo)}
+
+
+def _entregar(repo: Path) -> dict:
+    """
+    §18: a sessão na nuvem trabalha num ramo próprio, e o que fica nele some da
+    vista das outras. Leva o ramo do executor à principal, por fast-forward. O que
+    toca protected path espera um PR, e o ramo de uma pessoa fica onde ela o pôs.
+    """
+    principal = gitops.ramo_principal(repo)
+    atual = gitops.git(repo, "branch", "--show-current").stdout.strip()
+    if not principal or not atual or atual == principal or Identidade(repo).eh_humano:
+        return {}
+    ref = f"origin/{principal}"
+    mudou = gitops.git(repo, "diff", "--name-only", "-z", "--no-renames", ref, "HEAD").stdout.split("\0")
+    if protegidos := [r for r in mudou if eh_protegido(r) and r != "audit/events.jsonl"]:
+        return {"delivered": False, "deliver_reason": f"o ramo muda `{protegidos[0]}`, que é "
+                f"protected path (§4.1): abra um PR de `{atual}` para `{principal}`"}
+    p = gitops.git(repo, "push", "-q", "origin", f"HEAD:refs/heads/{principal}")
+    if p.returncode != 0:
+        return {"delivered": False, "deliver_reason": p.stderr.strip() or "push rejeitado"}
+    return {"delivered": True, "delivered_to": principal}
 
 
 def _resolver(repo: Path, rel: str) -> bool:

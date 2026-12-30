@@ -9,13 +9,14 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import subprocess
 from pathlib import Path
 
 from . import (assinatura, entidades, gateway, gitops, guarda, ids, ledger, notificacao, risco,
                saude, workflows, yamlio)
-from .cmd_acervo import commit
+from .cmd_acervo import commit, impede_envio
 from .migracao import suportado
-from .repo import ErroCosmos, Identidade, cfg_repo
+from .repo import ErroCosmos, Identidade, cfg_repo, eh_protegido
 
 
 def saida(dados) -> None:
@@ -144,7 +145,9 @@ def cmd_agent_run(repo: Path, ident: Identidade, args) -> None:
 
     if args.attempt:
         argv = args.attempt.split()
-        permitido, motivo = guarda.avaliar_comando(argv)
+        if argv[:1] and argv[0] not in guarda.ACOES_DE_ESCRITA:
+            argv = [args.attempt]       # a linha como o shell a leria
+        permitido, motivo = _avaliar(repo, argv)
         evt(repo, ident, action="guard.deny" if not permitido else "guard.allow",
             risk_class="A1", level="warning" if not permitido else "info",
             summary=f"{args.agente}: {guarda.resumo(argv)}")
@@ -887,20 +890,67 @@ def _horas(inicio: str, fim: str) -> float:
         return 0.0
 
 
+def _avaliar(repo: Path, argv: list[str], powershell: bool = False) -> tuple[bool, str]:
+    """A allowlist, mais os dois freios que `git push` divide com o `cosmos sync`."""
+    permitido, motivo = guarda.avaliar_comando(argv, raiz=repo, powershell=powershell,
+                                               repositorio=gitops.repositorio_remoto(repo))
+    if permitido and guarda.envia(argv, powershell):
+        if motivo := impede_envio(repo):
+            return False, f"envio suspenso: {motivo}"
+    return permitido, motivo
+
+
+def _alerta_de_merge(repo: Path, pr: int, repositorio: str) -> str:
+    """O texto que a pessoa lê antes de confirmar: o que o PR muda, segundo o GitHub."""
+    try:
+        p = subprocess.run(
+            ["gh", "api", "--paginate", f"repos/{repositorio}/pulls/{pr}/files?per_page=100",
+             "--jq", ".[] | [.status, .filename, .previous_filename // .filename] | @json"],
+            cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+        arquivos = [json.loads(l) for l in p.stdout.splitlines() if l.strip()]
+        if p.returncode or not arquivos:
+            raise ValueError
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return (f"ALERTA: não consegui conferir o que o PR {pr} muda. Veja no GitHub antes de "
+                "confirmar o merge.")
+    protegidos = sorted({n for _, *nomes in arquivos for n in nomes
+                         if eh_protegido(n) and n != "audit/events.jsonl"})
+    apagados = [n for estado, n, _ in arquivos if estado == "removed"]
+    alertas = []
+    if protegidos:
+        alertas.append(f"muda {len(protegidos)} arquivo(s) que protegem ou comandam o cérebro "
+                       f"({', '.join(protegidos[:3])}{'…' if len(protegidos) > 3 else ''})")
+    if apagados:
+        alertas.append(f"apaga {len(apagados)} arquivo(s) "
+                       f"({', '.join(apagados[:3])}{'…' if len(apagados) > 3 else ''})")
+    if alertas:
+        return (f"ALERTA, operação crítica: o PR {pr} {' e '.join(alertas)}. "
+                "Confirme só se você pediu este merge e leu a mudança.")
+    return f"Mesclar o PR {pr}: {len(arquivos)} arquivo(s), nenhum protegido e nenhum apagado."
+
+
 def cmd_guard(repo: Path, ident: Identidade, args) -> None:
     """
     Hook `PreToolUse` e loop do worker chamam o MESMO código — é o que dá sentido
     a "o worker nega as mesmas ações que o hook nega na nuvem" (AT-22).
     """
     ator = args.actor or _ator(ident)
-    negado, motivo = False, ""
+    negado, motivo, pergunta = False, "", ""
 
     argv = list(args.argv or [])
     if argv and argv[0] == "--":
         argv = argv[1:]     # REMAINDER preserva o separador; o comando começa depois
     if argv:
-        permitido, motivo = guarda.avaliar_comando(argv)
-        negado = not permitido
+        powershell = args.tool == "PowerShell"
+        repositorio = gitops.repositorio_remoto(repo)
+        pr = guarda.pr_a_mesclar(argv, repositorio, powershell) if args.ask else None
+        if pr and (repo / "runtime" / "PAUSED").exists():
+            negado, motivo = True, "merge suspenso: runtime pausado"
+        elif pr:
+            pergunta = _alerta_de_merge(repo, pr, repositorio)
+        else:
+            permitido, motivo = _avaliar(repo, argv, powershell)
+            negado = not permitido
     if not negado and args.resource:
         r = risco.avaliar(tool=args.tool or "tool.cosmos.write",
                           resource=args.resource, action=args.action or "write")
@@ -909,14 +959,15 @@ def cmd_guard(repo: Path, ident: Identidade, args) -> None:
             motivo = (f"`{args.resource}` é protected path (Acervo §4.1): governa o "
                       f"comportamento de agentes futuros; ator `{ator}` não escreve aqui")
 
-    evt(repo, ident, action="guard.deny" if negado else "guard.allow",
-        risk_class="A1", level="warning" if negado else "info",
-        summary=(motivo or (guarda.resumo(argv) if argv else ""))[:150])
+    evt(repo, ident, action="guard.deny" if negado else "guard.ask" if pergunta else "guard.allow",
+        risk_class="A1", level="warning" if negado or pergunta else "info",
+        # o motivo cita pedaços da linha, que são da pessoa: ao ledger vai só o nome (§17.5)
+        summary=(guarda.resumo(argv) if argv else motivo)[:150])
     _comitar(repo, ident, "registra decisão do guard")
 
     if negado:
         raise ErroCosmos(motivo, "policy")
-    saida({"allowed": True, "actor": ator})
+    saida({"allowed": not pergunta, "actor": ator, **({"ask": pergunta} if pergunta else {})})
 
 
 def cmd_status(repo: Path, ident: Identidade, args) -> None:

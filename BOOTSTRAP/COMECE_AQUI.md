@@ -16,6 +16,8 @@ O COSMOS guarda o que você pensa, decide e precisa fazer em arquivos de texto, 
 
 A IA cria o **cérebro** em outra pasta, que você escolhe. Leva de 5 a 20 minutos. Você pode pular perguntas e continuar outro dia: basta dizer "continua a instalação".
 
+Só tem o celular? Crie um repositório privado no GitHub, abra uma sessão do Claude Code no app com ele e com o kit, e diga a mesma frase.
+
 Em outra IA que leia arquivos, peça: "Siga o BOOTSTRAP/INSTALAR.md desta pasta".
 
 ## Usar

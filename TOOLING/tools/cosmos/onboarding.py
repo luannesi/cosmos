@@ -70,8 +70,10 @@ PERGUNTAS: list[Pergunta] = [
     Pergunta("worker_email", "E-mail Git do worker local (conta de serviço ou deploy key)",
              "metadata/registries/executors.yaml", default=None,
              bloco="3.1 Identidade e superfícies"),
+    # É o e-mail que o contêiner do Claude usa. Outro valor deixa a nuvem sem
+    # ator: criar nota e comitar falham em toda sessão aberta pelo app.
     Pergunta("cloud_email", "E-mail Git do runtime na nuvem (app do Claude Code)",
-             "metadata/registries/executors.yaml", default=None,
+             "metadata/registries/executors.yaml", default="noreply@anthropic.com",
              bloco="3.1 Identidade e superfícies"),
     # ---- §3.1 autenticação e chaves ----
     #

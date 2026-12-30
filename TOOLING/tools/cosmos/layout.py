@@ -15,7 +15,7 @@ from .ids import agora
 # Formato do cérebro: o número que ele declara em metadata/tooling.yaml. Só muda
 # junto com uma migração em `migracao.py`. Sem o campo, `cosmos upgrade` recusa.
 FORMATO = 2
-TAG = "v0.4.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
+TAG = "v0.5.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
 
 PASTAS = [
     "inbox", "sources", "wiki", "areas", "resources", "projects", "tasks",
@@ -78,8 +78,14 @@ obedecidas.
 {tetos}
 
 ## 7. Caminho de escrita
-Agentes escrevem por `cosmos <tipo> create|update` e comitam por `cosmos commit`.
-`git commit` direto não está na allowlist.
+Agentes escrevem por `cosmos <tipo> create|update`, comitam por `cosmos commit` e
+publicam por `cosmos sync`, que leva o trabalho à branch principal. `git commit`
+direto não está na allowlist. Para propor em vez de publicar: `git switch -c
+<ramo>`, `cosmos commit`, `git push -u origin <ramo>` e o PR, por `gh pr create`
+ou `gh api repos/{{owner}}/{{repo}}/pulls`.
+O merge de PR só quando o proprietário pedir na conversa, e sozinho na linha:
+`gh pr merge <n>` ou `gh api -X PUT repos/{{owner}}/{{repo}}/pulls/<n>/merge`. Ele
+confirma num aviso.
 
 ## 8. Notas evergreen (`wiki/`)
 Conhecimento consolidado vive como notas atômicas (tipo `note`, ID `NTE-...`):
@@ -575,10 +581,12 @@ SETTINGS = {
             "Write(./workflows/**)", "Edit(./workflows/**)",
             "Write(./.claude/**)", "Edit(./.claude/**)",
             "Write(./tools/**)", "Edit(./tools/**)",
-            "Write(./.gitattributes)", "Write(./.gitignore)",
+            "Write(./bin/**)", "Edit(./bin/**)",
+            "Edit(./.gitattributes)", "Edit(./.gitignore)",
             "Write(./audit/**)", "Edit(./audit/**)",
             "Write(./.ai-memory.toml)", "Edit(./.ai-memory.toml)",
-            "Bash(git commit:*)", "Bash(git push:*)", "Bash(git rebase:*)",
+            "Bash(git commit:*)", "Bash(git push --force:*)", "Bash(git push -f:*)",
+            "Bash(git push --delete:*)", "Bash(git push --mirror:*)", "Bash(git rebase:*)",
             "Bash(git reset:*)", "Bash(python -c:*)", "Bash(python3 -c:*)",
             "Bash(node -e:*)", "Bash(sed -i:*)", "Bash(tee:*)",
         ],
@@ -716,6 +724,7 @@ CODEOWNERS = """\
 /workflows/            @{owner}
 /.claude/              @{owner}
 /tools/                @{owner}
+/bin/                  @{owner}
 /.github/              @{owner}
 /AGENTS.md             @{owner}
 /.gitattributes        @{owner}
@@ -765,7 +774,7 @@ jobs:
             # Só commits que tocam protected path precisam de assinatura. Os
             # demais são escrita comum e não abrem portão nenhum.
             if ! git show --name-only --format= "$c" | grep -Eq \
-                 '^(metadata/|runtime/policies/|runtime/agents/|runtime/automations/|\\.claude/|tools/|\\.github/|AGENTS\\.md|CLAUDE\\.md|\\.gitattributes)'; then
+                 '^(metadata/|runtime/policies/|runtime/agents/|runtime/automations/|\\.claude/|tools/|bin/|\\.github/|AGENTS\\.md|CLAUDE\\.md|\\.gitattributes)'; then
               continue
             fi
             estado=$(git log -1 --format=%G? "$c")

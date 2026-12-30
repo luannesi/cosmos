@@ -94,7 +94,7 @@ def test_notificar_a_si_e_a2_e_terceiro_e_a3():
     "bash -c 'echo x >> tasks/a.md'", "sed -i s/a/b/ tasks/a.md",
     "tee tasks/a.md", "powershell -Command Add-Content a b",
     "sh -c 'echo x > y.md'", "cmd /c powershell -Command exit",
-    "git commit -am x", "git push",
+    "git commit -am x", "git push --force",
 ])
 def test_guard_nega(comando):
     permitido, motivo = guarda.avaliar_comando(comando.split())

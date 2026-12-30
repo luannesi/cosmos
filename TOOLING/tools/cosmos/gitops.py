@@ -1,6 +1,7 @@
 """Operações Git — o único caminho de commit e sincronização de agentes (§21)."""
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -61,10 +62,28 @@ def arquivos_do_commit(repo: Path, sha: str) -> list[str]:
             .stdout.splitlines() if l.strip()]
 
 
+def ramo_principal(repo: Path) -> str | None:
+    """
+    O ramo principal de `origin`. `origin/HEAD` só existe em clone comum; a sessão
+    na nuvem costuma não ter, e aí quem responde é o próprio remoto.
+    """
+    ref = git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD").stdout.strip()
+    if ref:
+        return ref.removeprefix("origin/")
+    m = re.match(r"ref: refs/heads/(\S+)\tHEAD", git(repo, "ls-remote", "--symref", "origin", "HEAD").stdout)
+    return m[1] if m else None
+
+
+def repositorio_remoto(repo: Path) -> str:
+    """`dono/nome` de `origin`, ou vazio."""
+    m = re.search(r"([^/:\\]+/[^/:\\]+?)(?:\.git)?/?$", git(repo, "remote", "get-url", "origin").stdout.strip())
+    return m[1] if m else ""
+
+
 def ramo_remoto(repo: Path) -> str | None:
-    """`origin/HEAD` só existe em clone; sem ele, vale o ramo atual no remoto."""
+    """O ramo principal do remoto; sem ele, o ramo atual no remoto."""
     atual = git(repo, "branch", "--show-current").stdout.strip()
-    for ref in ("origin/HEAD", f"origin/{atual}"):
+    for ref in (f"origin/{ramo_principal(repo)}", f"origin/{atual}"):
         if git(repo, "rev-parse", "--verify", "--quiet", ref).returncode == 0:
             return ref
     return None

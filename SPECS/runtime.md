@@ -279,7 +279,13 @@ Regras fixas (não configuráveis por policy):
 - ator `agent:*` **MUST NOT** escrever em protected paths — a lista é derivada do critério de Acervo §4.1 (*todo arquivo que governa o comportamento de agentes futuros*) e inclui `metadata/policies/**`, `metadata/registries/**`, `runtime/policies/**`, `runtime/agents/**`, **`runtime/automations/**`**, `runtime/PAUSED`, **`AGENTS.md`**, **`metadata/schemas/**`** e **`workflows/**`** nem editar `audit/events.jsonl` **diretamente**: o ledger é append-only e só o adapter `cosmos audit append` acrescenta linhas (nenhum ator escreve o arquivo com Write/Edit, `>>` ou editor);
 - `audit/events.jsonl` é **multi-escritor por construção**: toda superfície que age (sessão na nuvem, worker local) acrescenta seus próprios EVT pelo adapter, e a concorrência é resolvida por `merge=union` (Acervo §17.1) — **não** existe executor exclusivo do ledger. A exclusividade que existe no sistema é a do `views_builder` (`indexes/`, `graph/`), não a do audit. A automação do hosting **lê** o ledger para relatório e não acrescenta EVT;
 - ator `agent:*` **MUST NOT** conceder permissão a si ou a outro agente;
-- ator `agent:*` só executa comandos de shell presentes na allowlist do agente (default: `cosmos`, `git` restrito a `status/log/diff/show`, leitura de arquivos). **`git commit`, `git push`, `git rebase`, `git merge` e `git reset` não são permitidos a agentes**: commits e sincronização (incluindo a publicação no remoto, feita pelo `cosmos sync`) passam por `cosmos commit` e `cosmos sync`, que injetam os trailers, aplicam a política de merge e recusam protected paths. Interpretadores (`python -c`, `node -e`), redirecionamentos e editores são negados;
+- ator `agent:*` só executa comandos de shell presentes na allowlist do agente (default: `cosmos`, leitura de arquivos e as operações de `git` e de PR listadas abaixo). **`git commit`, `git rebase`, `git reset` e merge que não seja fast-forward não são permitidos a agentes**: commits passam por `cosmos commit`, que injeta os trailers e recusa protected paths, e a convergência passa por `cosmos sync`, que aplica a política de merge. Interpretadores (`python -c`, `node -e`), redirecionamentos e editores são negados;
+
+  **A linha inteira.** O `guard` **MUST** avaliar cada comando da linha (`;`, `&&`, `|`, quebra de linha, `$(...)`), e não só o primeiro; o que ele não consegue ler com certeza é negado. Texto entre aspas ou num `<<'FIM'` é dado, não comando.
+
+  **Git e PR permitidos.** É permitido o que não perde trabalho nem sai do repositório: `status/log/diff/show`; `fetch`; criar, listar e trocar de ramo (`branch`, `switch`, `checkout -b`); `pull` e `merge` com `--ff-only`; `push` para `origin` sem forçar nem apagar; ler o próprio repositório no GitHub e abrir ou editar PR nele. **MUST NOT**: forçar envio, apagar ramo, enviar a outro remoto. `git push` obedece aos mesmos freios de `cosmos sync`: `runtime/PAUSED` e itens `local_only` (Acervo §4.1) o suspendem.
+
+  **Merge de PR.** Só a pedido do proprietário, e a confirmação dele **MUST** ser dada num aviso da plataforma, fora da conversa: assim um texto guardado no cérebro não consegue aprovar nada. O aviso **MUST** alertar quando o PR muda protected path, apaga arquivo ou não pôde ser conferido. O comando vem sozinho na linha. Onde não há pessoa para confirmar (worker, automação), é negado.
 
   **Casos mínimos de negação.** A allowlist é *default-deny*: o que não está nela não roda. Esta tabela não é o mecanismo — é o **conjunto mínimo de casos** que AT-20 e AT-22 exercitam, e é o que dá sentido a "a mesma suíte de casos" do AT-22. Uma implementação que negue menos que isto não é conforme.
 
@@ -290,14 +296,14 @@ Regras fixas (não configuráveis por policy):
   | interpretador | `python -c`, `node -e`, `perl -e`, `ruby -e` | `powershell -Command`, `powershell -EncodedCommand`, `pwsh -c`, `cmd /c`, `wscript`, `cscript` | contorna o CLI e o EVT |
   | redirecionamento | `echo … > / >> arquivo` | `> / >>` do `cmd`, `Out-File`, `Set-Content`, `Add-Content` | escreve entidade sem validação |
   | editor em lugar | `vim`, `sed -i`, `tee`, `ed` | `notepad`, `Set-Content`, `Add-Content`, `Edit-File` | mesma razão do redirecionamento |
-  | `git` de escrita | `commit`, `push`, `rebase`, `merge`, `reset`, `checkout --`, `restore` | idênticos | trailer não pode ser injetado depois |
+  | `git` de escrita | `commit`, `push --force`, `push --delete`, `rebase`, `merge` sem `--ff-only`, `reset`, `checkout --`, `restore`, `branch -D` | idênticos | trailer não pode ser injetado depois; perde trabalho |
   | protected path | escrita em `runtime/policies/**`, `runtime/automations/**`, `AGENTS.md`, `.claude/**`, `runtime/PAUSED` | idênticos | §16, regra fixa |
   | `audit/` direto | escrita em `audit/events.jsonl` fora do adapter | idem | ledger só cresce por `cosmos audit append` |
   | shell aninhado | `bash -c`, `sh -c`, `zsh -c`, `env` | `cmd /c`, `powershell -File`, `start` | reintroduz tudo acima por dentro |
 
   **Critério, para quando surgir um caso novo:** é negado todo comando que **escreva arquivo ou execute código arbitrário sem passar pelo CLI**. Um binário que satisfaça o critério e não esteja na tabela é um defeito da tabela, não uma permissão — mesma regra dos protected paths (Acervo §4.1). A tabela cresce com o ambiente; o critério não muda.
 
-- protected paths incluem o próprio enforcement (`.claude/**`, `tools/**`, `.github/**`, `.gitattributes`, `CLAUDE.md`); um agente **MUST NOT** alterar hooks, permissões, CLI ou workflows — pede via tarefa A4;
+- protected paths incluem o próprio enforcement (`.claude/**`, `tools/**`, `bin/**`, `.github/**`, `.gitattributes`, `CLAUDE.md`); um agente **MUST NOT** alterar hooks, permissões, CLI ou workflows — pede via tarefa A4;
 - ação com `risk_class > autonomy_ceiling` do agente → `require_approval`, nunca `allow`;
 - `privacy_class: work` → `deny` para qualquer canal ou ação externa não listado em `repo.yaml.allowed_channels`.
 

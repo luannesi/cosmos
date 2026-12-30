@@ -182,7 +182,7 @@ Agentes (`agent:*`) **MUST NOT** ter permissão de escrita em (ver Runtime §16)
 | `metadata/tooling.yaml` | **declara a tag das ferramentas vendorizadas — decide qual código executa tudo o mais** |
 | `metadata/schemas/**` | **decidem se uma policy é válida** — afrouxar um schema aprova a policy que o agente quiser |
 | `workflows/**` | o corpo do que uma automação executa (Runtime §12), referenciado por AUT |
-| `.claude/**`, `tools/**`, `.github/**`, `.gitattributes`, `.gitignore` | o próprio mecanismo de enforcement |
+| `.claude/**`, `tools/**`, `bin/**`, `.github/**`, `.gitattributes`, `.gitignore` | o próprio mecanismo de enforcement |
 
 Um agente que precise de mudança nesses caminhos abre uma tarefa A4 para o humano.
 
@@ -889,7 +889,7 @@ Três propriedades desta forma:
 
 **Trailer ausente é aviso.** Commit de identidade de executor sem trailer é anomalia registrada como warning — não porque prove algo, mas porque um executor bem-comportado sempre põe o trailer, e a ausência indica defeito de implementação ou caminho de escrita não governado.
 
-**Sincronização:** agentes sincronizam exclusivamente por `cosmos sync`, que implementa §17.3 (escalar: `updated_at` mais recente vence; listas: união; perdedor registrado em `conflicts`; `events.jsonl`: union; views derivadas: regeneradas). `cosmos sync` **MUST NOT** deixar marcadores de conflito no repositório: o que não conseguir resolver vira `has_conflict: true` na entidade e HND ao humano. Depois de convergir, `cosmos sync` **MUST** publicar em `origin` por push fast-forward — é o único caminho de publicação do agente, já que `git push` lhe é negado (Runtime §16). **MUST NOT** usar force nem rebase; `runtime/PAUSED` suspende só a publicação, e push rejeitado não é erro de sync (`pushed: false` + motivo).
+**Sincronização:** agentes sincronizam exclusivamente por `cosmos sync`, que implementa §17.3 (escalar: `updated_at` mais recente vence; listas: união; perdedor registrado em `conflicts`; `events.jsonl`: union; views derivadas: regeneradas). `cosmos sync` **MUST NOT** deixar marcadores de conflito no repositório: o que não conseguir resolver vira `has_conflict: true` na entidade e HND ao humano. Depois de convergir, `cosmos sync` **MUST** publicar em `origin` por push fast-forward. Quando quem age é um executor e o ramo atual não é a principal, **MUST** também entregá-lo na principal, por fast-forward (`delivered: true`): uma sessão na nuvem trabalha em ramo próprio, e o que ficasse nele sumiria da vista das outras (§18). Se o ramo mudar protected path, não entrega e pede um PR. **MUST NOT** usar force nem rebase; `runtime/PAUSED` suspende só a publicação, e push rejeitado não é erro de sync (`pushed: false` + motivo).
 
 ### 17.2 Git
 
@@ -1002,7 +1002,7 @@ Um sistema que, sem chave, tratasse todo commit como humano inverteria a falha: 
 
 Git é o mecanismo de versionamento recomendado. Mudança incompatível de schema requer migração, changelog, validação e rollback. Automação **MUST NOT** criar commits vazios; automação **SHOULD** escrever apenas em `indexes/`, `graph/`, `audit/` e `runtime/`.
 
-**Branch:** todo commit operacional (entidades, `runtime/`, `audit/`) vai diretamente para a branch principal; branches e PRs são usados **somente** para alterações em protected paths. Um claim ou RUN em branch não existe para a fila.
+**Branch:** todo commit operacional (entidades, `runtime/`, `audit/`) vai diretamente para a branch principal; branches e PRs são usados para alterações em protected paths, ou quando o proprietário pede para revisar antes. O ramo que a sessão na nuvem abre sozinha é detalhe do ambiente: `cosmos sync` o entrega na principal (§17.1). Um claim ou RUN em branch não existe para a fila.
 
 **Construtor único de views:** cada repositório declara em `metadata/repo.yaml` um único `views_builder` (a automação do hosting, ou o worker local quando não há remoto). Só ele comita `indexes/` e `graph/`; os demais executores reconstroem localmente e descartam o diff.
 

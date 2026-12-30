@@ -21,6 +21,17 @@ O onboarding de governança não terminou, ou o e-mail do Git mudou desde então
 `git config user.email` com o e-mail registrado. Se a instalação parou no meio, diga à IA, na pasta do
 kit: `continua a montagem de onde parou`.
 
+## Pelo app, criar nota falha com "credencial `noreply@anthropic.com`"
+
+O cérebro foi criado com outro e-mail para a nuvem. Em `metadata/registries/executors.yaml`, troque o
+`git_identity` de `cloud:claude-code` para `noreply@anthropic.com`. O arquivo é protegido: faça a troca
+você, no site do GitHub ou no computador.
+
+## O que salvei pelo app não aparece no computador
+
+Peça `bin/cosmos sync` na sessão do app: ele envia o ramo e o entrega na principal. Se a resposta trouxer
+`"delivered": false`, o motivo vem junto. Depois, rode `bin/cosmos sync` no computador.
+
 ## Falta um módulo Python (`yaml`, `jsonschema`)
 
 Na pasta do kit:
@@ -31,7 +42,11 @@ pip install -r TOOLING/requirements.txt
 
 ## A IA diz que o comando foi negado
 
-Dentro do cérebro, o guard só aceita `bin/cosmos ...`; `python bin/cosmos` é negado.
+Dentro do cérebro, o guard aceita `bin/cosmos ...`, leitura de arquivos e o Git do dia a dia: criar e
+trocar de ramo, enviar sem forçar, abrir PR. `python bin/cosmos`, `git commit` direto, envio forçado,
+apagar ramo e gravar arquivo com `>` são negados. Para o merge
+de um PR, peça: o Claude Code mostra um aviso, com alerta se o PR mudar as proteções ou apagar arquivos, e
+só segue com o seu sim.
 Na primeira abertura, o Claude Code pede para confiar na pasta e aprovar os hooks: aprove.
 
 ## No Windows, só a primeira linha do texto foi gravada

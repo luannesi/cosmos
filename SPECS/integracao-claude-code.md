@@ -174,7 +174,7 @@ As ferramentas (`tools/`) e as policies-modelo são mantidas no repositório do 
 - `metadata/tooling.yaml` é protected path: declara a tag das ferramentas vendorizadas (`vendored_tag`) e portanto decide qual código executa tudo o mais. Um agente capaz de editá-lo apontaria o sistema para outra versão das próprias ferramentas — inclusive uma sem `guard` — com um commit A1. `cosmos health` (Acervo §21.1) confere a tag contra o binário em execução.
 - **`metadata/registries/allowed_signers` é protected path de natureza diferente dos demais.** Os outros governam o comportamento de agentes futuros; este governa **quem conta como humano**. É a raiz de confiança do sistema inteiro (Acervo §17.6): quem escreve nele concede a si mesmo tudo o que a assinatura protege, de uma vez, para sempre. Três regras próprias: alterá-lo é A4 e exige assinatura humana — recursivamente, pela regra que ele define; linha nunca é apagada, só expirada com `valid-before`, porque apagar torna inverificáveis os commits históricos que aquela chave assinou; e a **primeira** linha é escrita pelo `cosmos init`, no Onboarding, que é o único momento em que não há assinatura prévia possível — por necessidade lógica, não por exceção de conveniência, e fora do alcance de qualquer agente porque acontece antes de existir agente.
 - `.ai-memory.toml` é protected path pelo mesmo critério: ele declara `[capture] ignore_paths`, que é a fronteira de privacidade da captura episódica (§17). Um agente capaz de editá-lo amplia sozinho o que passa a ser gravado fora do caminho governado — e o faria com um commit A1, porque o arquivo não é entidade. Alterá-lo é A4.
-- `.claude/**`, `tools/**`, `.github/**`, `.gitattributes` e `CLAUDE.md` também são protected paths: cobertos por `CODEOWNERS`, negados pelo `guard` e pela lista `permissions.deny` do Claude Code. A atualização dessas pastas é feita por humano via `cosmos upgrade` (vendorização) e PR.
+- `.claude/**`, `tools/**`, `bin/**`, `.github/**`, `.gitattributes` e `CLAUDE.md` também são protected paths: cobertos por `CODEOWNERS`, negados pelo `guard` e pela lista `permissions.deny` do Claude Code. A atualização dessas pastas é feita por humano via `cosmos upgrade` (vendorização) e PR.
 
 ### 4.5 Schemas dos arquivos de configuração
 
@@ -271,9 +271,13 @@ nesta sessão, com origin: human e o item como source_ref.
 ### 5.4 Fluxo celular (D7-b)
 
 1. No Claude Mobile, o usuário abre uma sessão Claude Code sobre o repo e escreve o pedido em linguagem natural.
-2. O agente de área roda `cosmos task create …` → arquivo `TSK-….md`, EVT, commit, push.
+2. O agente de área roda `cosmos task create …` → arquivo `TSK-….md`, EVT, commit; `cosmos sync` publica e entrega na branch principal.
 3. Se `execution: cloud|any`, a própria sessão pode reclamar e executar; se `local`, fica na fila para o worker.
 4. Resultado, checkpoint e HND ficam no repo; qualquer superfície vê ao próximo pull.
+
+**Identidade.** O contêiner comita como `noreply@anthropic.com`. É esse o `git_identity` de `cloud:claude-code` em `executors.yaml`; com outro valor, a nuvem não tem ator e a CLI recusa toda escrita. É atribuição, nunca autorização (Acervo §17.6).
+
+**Onde os hooks valem.** O Claude Code só carrega os hooks e as permissões do repositório na sessão aberta com **um** repositório. Em thread de projeto e em sessão com vários repositórios, eles não rodam: aplica-se a regra de superfícies sem hook (§9), e o uso diário do cérebro **SHOULD** ser numa sessão só dele.
 
 ## 6. Roteamento de modelos
 
@@ -350,7 +354,7 @@ A classe é mudada por ação humana quando o hardware mudar; o validador alerta
 | Hook | Script | Função (contrato) |
 |---|---|---|
 | `SessionStart` | `python .claude/hooks/session_start.py` → `cosmos context --surface <superfície>` | Session Protocol início |
-| `PreToolUse` (Write/Edit/Bash) | `python .claude/hooks/guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED (com `fetch` no máximo a cada 5 min); nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT |
+| `PreToolUse` (Write/Edit/Bash) | `python .claude/hooks/guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED ou com itens `local_only`; responde `ask` ao merge de PR, e o Claude Code pede a confirmação à pessoa em qualquer modo de permissão; nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT |
 | `PostToolUse` (Bash `cosmos *`) | `cosmos audit append` | EVT para toda escrita via CLI (os trailers são injetados **antes** do commit por `cosmos commit`; `git commit` direto não é permitido a agentes) |
 | `Stop` | `cosmos run checkpoint` | checkpoint do RUN ativo ao fim de cada turno |
 | `SessionEnd` | `cosmos session close` | Session Protocol encerramento; HND se houver trabalho aberto |
@@ -398,7 +402,7 @@ O `lease-audit` é leitor do ledger, nunca escritor (Runtime §16): ele fotograf
 
 `cosmos`: a CLI completa é a de **Acervo §21** e **Runtime §38**. Este binding não mantém lista paralela nem renomeia comandos. Especificidades do Perfil A: `cosmos upgrade` vendoriza `tools/` e as policies-modelo a partir do kit (§4.3); `cosmos agent sync` gera os subagentes de `.claude/agents/` (§5.3); `cosmos trigger scan --local` é o passo final do loop do worker (§8.1).
 
-`cosmos commit` é o único caminho de commit para agentes: injeta trailers, recusa protected paths, exige EVT correspondente. `cosmos sync` é o único caminho de sincronização: implementa a política de merge do Acervo §17.3 e nunca deixa marcadores de conflito.
+`cosmos commit` é o único caminho de commit para agentes: injeta trailers, recusa protected paths, exige EVT correspondente. `cosmos sync` é o único caminho de convergência (o `git push` sem forçar serve para propor um ramo em PR, Runtime §16): implementa a política de merge do Acervo §17.3 e nunca deixa marcadores de conflito.
 
 `cosmos report` está disponível **desde a Fase 1** — não só na Fase 4. Sem ele, as decisões das fases seguintes seriam tomadas de memória. Relata: RUNs por status; tempo mediano por RUN; custo por `budget_source`; APVs A3 criadas, resolvidas e tempo até a decisão (a base do §13.1); e RUNs abandonados por semana. Abandono acima de 5 % numa semana aparece destacado no briefing: ou o `lease_duration` está curto demais para as tarefas reais, ou o worker está caindo — em ambos os casos o sintoma seria invisível sem a série.
 
