@@ -41,7 +41,7 @@ Sem esta parte, o cérebro não reconhece a pessoa e recusa a criação de notas
 2. Pergunte quais assinaturas de IA ela usa. Pode ser nenhuma.
 3. Mostre os padrões e peça o ok. A especificação exige que sejam vistos antes de valer:
 
-   > Fuso `America/Sao_Paulo`. Sem avisos das 22h às 7h. No máximo 50 ações automáticas e 20 avisos por dia; acima disso, a IA só propõe. A automação `briefing-diario` fica desligada. O executor local assina como `<usuário>+worker@<domínio>` e o da nuvem como `<usuário>+cloud@<domínio>`. Sem chave de assinatura por enquanto.
+   > Fuso `America/Sao_Paulo`. Sem avisos das 22h às 7h. No máximo 50 ações automáticas e 20 avisos por dia; acima disso, a IA só propõe. A automação `briefing-diario` fica desligada. O executor local assina como `<usuário>+worker@<domínio>` e o da nuvem como `noreply@anthropic.com`, que é o e-mail do Claude no app. Sem chave de assinatura por enquanto.
 
 4. Grave as respostas em `answers.yaml`, numa pasta temporária fora do cérebro:
 
@@ -49,7 +49,7 @@ Sem esta parte, o cérebro não reconhece a pessoa e recusa a criação de notas
 owner: human:<slug>
 human_email: <e-mail>
 worker_email: <usuário>+worker@<domínio>
-cloud_email: <usuário>+cloud@<domínio>
+cloud_email: noreply@anthropic.com   # o que o Claude usa na nuvem; não troque
 git_auth_ok: false
 human_signing_principal: <e-mail>
 worker_signing_principal: <usuário>+worker@<domínio>
@@ -122,6 +122,15 @@ Diga à pessoa, em poucas linhas:
 5. Que o cérebro está só neste computador. Para ter cópia, ela pode usar `bin/cosmos backup` ou um repositório remoto **privado** com `bin/cosmos sync`.
 
 Termine com uma captura de verdade, para ela ver o ciclo funcionar.
+
+## Instalar pelo celular ou pela nuvem
+
+Aqui o computador é um contêiner temporário: o que não for enviado ao GitHub se perde. Muda o seguinte:
+
+1. **Antes da parte 1**, a pessoa cria em <https://github.com/new> um repositório **privado**, com a opção de README marcada, e abre a sessão com os dois repositórios: o kit e o dela. Sem o segundo, pare e peça.
+2. **Parte 2.** O cérebro é a pasta do repositório dela. O README do GitHub é o único arquivo aceito ali. Não rode `git init`. Use como e-mail dela o do commit do README (`git log -1 --format=%ae`), que é o que o GitHub aceita receber.
+3. **Depois da parte 3 e da parte 5**, envie: `cd "<cérebro>" && git push origin HEAD:main`. Confira com `git ls-remote origin main`.
+4. **Parte 6.** Diga que, daqui em diante, ela abre uma sessão nova **só com o repositório do cérebro**. Com mais de um repositório, ou dentro de um projeto do Claude, o app não carrega a proteção do cérebro. O painel não abre pelo celular.
 
 ## Continuar uma instalação interrompida
 

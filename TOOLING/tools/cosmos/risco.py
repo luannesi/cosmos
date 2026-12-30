@@ -25,7 +25,7 @@ BY_RESOURCE = [
     ("runtime/policies/**", "A4"), ("runtime/agents/**", "A4"),
     ("runtime/automations/**", "A4"), ("runtime/PAUSED", "A4"),
     ("AGENTS.md", "A4"), ("CLAUDE.md", "A4"),
-    ("workflows/**", "A4"), (".claude/**", "A4"), ("tools/**", "A4"),
+    ("workflows/**", "A4"), (".claude/**", "A4"), ("tools/**", "A4"), ("bin/**", "A4"),
     (".github/**", "A4"), (".gitattributes", "A4"), (".gitignore", "A4"),
     ("audit/**", "A4"),
     ("indexes/**", "A1"), ("graph/**", "A1"),

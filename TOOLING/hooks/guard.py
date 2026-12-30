@@ -66,7 +66,8 @@ def main() -> None:
     argv: list[str] = ["--actor", ator]
     if ferramenta in ("Bash", "PowerShell"):
         comando = entrada.get("command") or ""
-        argv += ["--", *comando.split()]
+        # A linha vai inteira: quebra de linha e aspas decidem onde cada comando termina.
+        argv += ["--tool", ferramenta, "--", comando]
     elif ferramenta in ("Write", "Edit", "NotebookEdit"):
         alvo = entrada.get("file_path") or entrada.get("path") or ""
         try:

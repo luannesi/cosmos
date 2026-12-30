@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import (assinatura, entidades, gateway, gitops, guarda, ids, ledger, notificacao, risco,
                saude, workflows, yamlio)
-from .cmd_acervo import commit
+from .cmd_acervo import commit, impede_envio
 from .migracao import suportado
 from .repo import ErroCosmos, Identidade, cfg_repo
 
@@ -144,7 +144,9 @@ def cmd_agent_run(repo: Path, ident: Identidade, args) -> None:
 
     if args.attempt:
         argv = args.attempt.split()
-        permitido, motivo = guarda.avaliar_comando(argv)
+        if argv[:1] and argv[0] not in guarda.ACOES_DE_ESCRITA:
+            argv = [args.attempt]       # a linha como o shell a leria
+        permitido, motivo = _avaliar(repo, argv)
         evt(repo, ident, action="guard.deny" if not permitido else "guard.allow",
             risk_class="A1", level="warning" if not permitido else "info",
             summary=f"{args.agente}: {guarda.resumo(argv)}")
@@ -887,6 +889,16 @@ def _horas(inicio: str, fim: str) -> float:
         return 0.0
 
 
+def _avaliar(repo: Path, argv: list[str], powershell: bool = False) -> tuple[bool, str]:
+    """A allowlist, mais os dois freios que `git push` divide com o `cosmos sync`."""
+    permitido, motivo = guarda.avaliar_comando(argv, raiz=repo, powershell=powershell,
+                                               repositorio=gitops.repositorio_remoto(repo))
+    if permitido and guarda.envia(argv, powershell):
+        if motivo := impede_envio(repo):
+            return False, f"envio suspenso: {motivo}"
+    return permitido, motivo
+
+
 def cmd_guard(repo: Path, ident: Identidade, args) -> None:
     """
     Hook `PreToolUse` e loop do worker chamam o MESMO código — é o que dá sentido
@@ -899,7 +911,7 @@ def cmd_guard(repo: Path, ident: Identidade, args) -> None:
     if argv and argv[0] == "--":
         argv = argv[1:]     # REMAINDER preserva o separador; o comando começa depois
     if argv:
-        permitido, motivo = guarda.avaliar_comando(argv)
+        permitido, motivo = _avaliar(repo, argv, powershell=args.tool == "PowerShell")
         negado = not permitido
     if not negado and args.resource:
         r = risco.avaliar(tool=args.tool or "tool.cosmos.write",
@@ -911,7 +923,8 @@ def cmd_guard(repo: Path, ident: Identidade, args) -> None:
 
     evt(repo, ident, action="guard.deny" if negado else "guard.allow",
         risk_class="A1", level="warning" if negado else "info",
-        summary=(motivo or (guarda.resumo(argv) if argv else ""))[:150])
+        # o motivo cita pedaços da linha, que são da pessoa: ao ledger vai só o nome (§17.5)
+        summary=(guarda.resumo(argv) if argv else motivo)[:150])
     _comitar(repo, ident, "registra decisão do guard")
 
     if negado:

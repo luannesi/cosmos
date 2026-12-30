@@ -33,7 +33,7 @@ PROTECTED = [
     "runtime/policies/**", "runtime/agents/**", "runtime/automations/**", "runtime/PAUSED",
     "AGENTS.md", "CLAUDE.md",
     "workflows/**",
-    ".claude/**", "tools/**", ".github/**", ".gitattributes", ".gitignore",
+    ".claude/**", "tools/**", "bin/**", ".github/**", ".gitattributes", ".gitignore",
     ".ai-memory.toml",
     "audit/**",
 ]
