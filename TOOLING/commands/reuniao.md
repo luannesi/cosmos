@@ -11,4 +11,6 @@ Mostre o registro e, com o ok, grave:
 
 `bin/cosmos meeting create --title "<assunto>" --body "<participantes, combinados e pendências>"`
 
+Se alguém que participou tem ficha em `bin/cosmos person list`, cite `[[PER-...]]` no corpo e registre a conversa nela: `bin/cosmos person log <PER-...> --text "<uma linha> [[MTG-...]]"`.
+
 Separe o que foi dito do que é interpretação. Ao final, ofereça registrar as decisões (`/decidi`) e as tarefas (`/tarefas`), com `--source-refs <MTG-...>`.

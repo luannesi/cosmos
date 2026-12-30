@@ -185,3 +185,27 @@ def test_captura_entra_pelo_cosmos_num_cerebro_novo(tmp_path, monkeypatch):
     assert item["corpo"].strip() == texto and item["grupo"] == "inbox"
     log = subprocess.run(["git", "log", "-1", "--format=%s"], cwd=repo, capture_output=True, text=True)
     assert eid in log.stdout
+
+
+def test_item_em_varias_areas_e_area_arquivada(repo):
+    for slug, campos in (("familia", {}), ("antiga", {"status": "archived"}),
+                         ("corpo", {"title": "Corpo", "previous_slugs": ["fisico"]})):
+        yamlio.escrever(repo / "areas" / slug / "state.md", campos)
+    a = _gravar(repo, "tasks", _id("TSK", "A"), status="todo", area="fisico", other_areas=["familia"])
+    b = _gravar(repo, "tasks", _id("TSK", "B"), status="todo", area="antiga")
+    c = _gravar(repo, "tasks", _id("TSK", "C"), status="todo", area="antiga", other_areas=["familia"])
+    leitor, itens = Leitor(repo), _itens(repo)
+    assert itens[a]["areas"] == ["corpo", "familia"] and itens[a]["area"] == "corpo"
+    assert itens[b]["arquivado"] and not itens[b]["grupo"]
+    assert itens[c]["area"] == "familia" and itens[c]["grupo"] == "tarefa"
+    assert {l["slug"]: l["itens"] for l in leitor.saude()["areas"]} == \
+        {"corpo": 1, "familia": 2, "saude": 0}
+
+
+@pytest.mark.parametrize("feitos,vezes,status,grupo", [
+    ([], 3, "active", "habito"), ([0], 3, "active", ""), ([40], 1, "active", "habito"), ([], 3, "paused", "")])
+def test_habito_aparece_ate_ser_feito(repo, feitos, vezes, status, grupo):
+    corpo = "## Registros\n\n" + "\n".join(f"- {HOJE - dt.timedelta(days=n)}: feito" for n in feitos)
+    h = _gravar(repo, "habits", _id("HAB", "A"), corpo, status=status, times_per_week=vezes)
+    it = _itens(repo)[h]
+    assert it["grupo"] == grupo and it["resumo"]["times_per_week"] == vezes

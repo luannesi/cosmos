@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import ids, yamlio
+from . import areas, ids, registros, yamlio
 from .repo import ErroCosmos, cfg_repo, nuvem_alcanca
 
 CAMPOS_COMUNS = ("id", "type", "schema_version", "title", "status",
@@ -24,6 +24,9 @@ ESQUEMA_ITEM = "1.0"      # versão gravada em cada entidade
 
 # Campos com regra própria; por `--field` ela seria contornada.
 SO_POR_OPCAO = {"id", "type", "privacy", "execution", "sensitive", "privacy_class"}
+
+# Estes têm regra, e `--field` passa por ela.
+COM_REGRA = {"area", "other_areas", "birthday"}
 
 
 def _numero(versao) -> tuple[int, ...]:
@@ -198,6 +201,10 @@ def criar(repo: Path, tipo: str, ator: str, opcoes: dict) -> dict:
     elif tipo == "inbox":
         fm["provenance"]["origin"] = "external_source"
         fm["provenance"]["epistemic_status"] = "unknown"
+    elif tipo == "person":
+        fm.update({"relationship": "", "birthday": ""})
+    elif tipo == "habit":
+        fm["times_per_week"] = 7
     elif tipo == "note":
         # Nota evergreen nasce semente: `draft` -> `active` (broto) -> `canonical` (evergreen).
         fm["authority"] = "draft"
@@ -207,6 +214,23 @@ def criar(repo: Path, tipo: str, ator: str, opcoes: dict) -> dict:
         opcoes = {"privacy": "local_only", **{k: v for k, v in opcoes.items() if k != "privacy"}}
     aplicar_opcoes(repo, fm, opcoes, ator, criando=True)
     return fm
+
+
+def _por_area(repo: Path, fm: dict, campo: str, valor) -> None:
+    """Só áreas que existem e estão em uso; a principal não se repete nas outras."""
+    # Quem já está numa área arquivada continua nela: só o que entra é conferido.
+    mapa, ja = areas.mapa(repo, []), {fm.get("area"), *areas.lista(fm.get("other_areas"))}
+    slugs = [s if (s := mapa.atual(x)) in ja else areas.exigir(repo, s)
+             for x in areas.lista(valor)]
+    if campo == "area":
+        if len(slugs) > 1:
+            raise ErroCosmos("`--area` é a principal, uma só; as demais vão em "
+                             "`--other-areas a,b`", "schema")
+        fm["area"] = slugs[0] if slugs else ""
+        slugs = areas.lista(fm.get("other_areas"))
+    fm["other_areas"] = [s for s in dict.fromkeys(slugs) if s != fm.get("area")]
+    if not fm["other_areas"]:
+        del fm["other_areas"]
 
 
 def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool = False) -> None:
@@ -235,7 +259,13 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
                     f"§6: `authority: {valor}` fora do vocabulário fechado "
                     f"({', '.join(sorted(ids.AUTHORITY))})", "schema")
             fm["authority"] = valor
-        elif chave in ("priority", "risk_hint", "model_policy", "project", "area",
+        elif chave in ("area", "other_areas"):
+            _por_area(repo, fm, chave, valor)
+        elif chave == "birthday":
+            fm["birthday"] = registros.conferir_aniversario(valor)
+        elif chave in ("relationship", "times_per_week"):
+            fm[chave] = valor
+        elif chave in ("priority", "risk_hint", "model_policy", "project",
                        "parent_task", "name", "trigger", "max_risk", "action", "risk"):
             fm[chave] = valor
         elif chave == "valid_from":
@@ -254,7 +284,10 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
                             f"`{k.strip()}` não se altera por `--field`: as regras de "
                             "privacidade não seriam conferidas. Use a opção própria.",
                             "policy")
-                    fm[k.strip()] = v.strip()
+                    if k.strip() in COM_REGRA:
+                        aplicar_opcoes(repo, fm, {k.strip(): v.strip()}, ator)
+                    else:
+                        fm[k.strip()] = v.strip()
         elif chave == "source_refs":
             refs = list(valor) if isinstance(valor, list) else [valor]
             for ref in refs:

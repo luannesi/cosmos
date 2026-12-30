@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import assinatura, entidades, gitops, ids, ledger, yamlio
+from . import areas, assinatura, entidades, gitops, ids, ledger, registros, yamlio
 from .repo import eh_protegido, nuvem_alcanca
 
 RESERVADOS_WIN = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | \
@@ -94,6 +94,7 @@ def _sistema_de_arquivos(repo: Path) -> list[Violacao]:
 def _entidades(repo: Path) -> list[Violacao]:
     v = []
     vistos: dict[str, str] = {}
+    mapa = areas.mapa(repo)
     for path in entidades.todas(repo):
         rel = path.relative_to(repo).as_posix()
         try:
@@ -150,6 +151,13 @@ def _entidades(repo: Path) -> list[Violacao]:
             alvo = r.get("target")
             if alvo and not entidades.achar(repo, str(alvo)):
                 v.append(Violacao("reference", f"§7.6: `{alvo}` não existe", rel))
+
+        for slug in mapa.de(fm):
+            if slug not in mapa.estados:
+                v.append(Violacao("reference", f"§9.2: a área `{slug}` não existe", rel,
+                                  severidade="aviso"))
+        if fm.get("type") == "habit" and registros.meta(fm) != fm.get("times_per_week"):
+            v.append(Violacao("schema", "§7.3.2: `times_per_week` é um número de 1 a 7", rel))
 
         if fm.get("type") == "note":
             v += _nota(repo, fm, corpo, rel)
