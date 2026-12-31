@@ -2,6 +2,17 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.5.1
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- `--due-date` vale também ao criar: antes, `cosmos task create --due-date` perdia o prazo sem avisar. Confira o prazo das tarefas criadas até a v0.5.0
+- Prazo que não é data é recusado
+- No painel, as tarefas do modo Minimal vêm separadas por prazo
+- No celular, a legenda e os botões de zoom não cobrem mais o mapa
+- Capturar durante uma busca limpa a busca, e a captura aparece na lista
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.5.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

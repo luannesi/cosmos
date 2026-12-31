@@ -223,6 +223,12 @@ function campoBusca(aoMudar) {
   return el("div", { class: "busca" }, icone("search"), campo, limpar);
 }
 
+function limparBusca() {
+  const campo = $("#busca");
+  filtro.q = ""; achados = null; numeroBusca++;
+  if (campo?.value) { campo.value = ""; campo.dispatchEvent(new Event("input")); }
+}
+
 const base = () => el("footer", { class: "base" }, el("div", { class: "coluna" },
   el("button", { class: "secundario", type: "button", onclick: () => ir("mapa") }, "Mapa"),
   el("button", { class: "primario", type: "button", onclick: abrirCaptura }, "Capturar")));
@@ -253,12 +259,24 @@ function telaZen() {
       el("button", { class: "primario", type: "button", onclick: abrirCaptura }, "Capturar"))));
 }
 
+// Tarefa sem prazo vencido nem para hoje: a semana primeiro, e uma lista só não fica longa demais.
+function secoesAbertas(ab) {
+  const semana = i => i.prazo && distancia(i.prazo) <= 7;
+  return GRUPOS.flatMap(([g, t]) => {
+    const itens = ab.filter(i => i.grupo === g);
+    if (g !== "tarefa") return [[t, itens]];
+    return [["Tarefas dos próximos 7 dias", itens.filter(semana)],
+      ["Tarefas para depois", itens.filter(i => i.prazo && !semana(i)).sort((a, b) => a.prazo.localeCompare(b.prazo))],
+      ["Tarefas sem prazo", itens.filter(i => !i.prazo)]];
+  });
+}
+
 function telaMinimal() {
   const lista = el("div", { class: "coluna" });
   const preencher = () => {
     const ab = abertos().sort(porOrdem);
     lista.replaceChildren(...(achados ? resultados(dados.itens.filter(passa))
-      : ab.length ? secoes(GRUPOS.map(([g, t]) => [t, ab.filter(i => i.grupo === g)])) : [cerebroVazio()]));
+      : ab.length ? secoes(secoesAbertas(ab)) : [cerebroVazio()]));
   };
   const cabeca = rota()[0] === "lista" && modo === "zen" ? topo("Em aberto")
     : el("header", { class: "topo" }, el("h1", {}, "Cosmos"), botaoIcone("settings", "Ajustes", () => ir("ajustes")));
@@ -454,6 +472,7 @@ async function gravar() {
   try {
     const { id } = await pedir("/api/captura", { texto: t });
     texto.value = ""; janela.close();
+    limparBusca();                  // senão a captura nova ficaria fora da lista
     await atualizar();
     recado("Guardado na caixa de entrada", id);
   } catch (e) {                     // o texto continua no campo
