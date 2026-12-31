@@ -27,7 +27,7 @@ ESQUEMA_ITEM = "1.0"      # versão gravada em cada entidade
 SO_POR_OPCAO = {"id", "type", "privacy", "execution", "sensitive", "privacy_class"}
 
 # Estes têm regra, e `--field` passa por ela.
-COM_REGRA = {"area", "other_areas", "birthday", "due_date"}
+COM_REGRA = {"area", "other_areas", "birthday", "due_date", "status"}
 
 
 def _numero(versao) -> tuple[int, ...]:
@@ -159,11 +159,18 @@ def _base(tipo: str, entity_id: str, ator: str, titulo: str) -> dict:
 
 
 def _status_inicial(tipo: str) -> str:
-    return {
-        "task": "todo", "project": "active", "decision": "proposed",
-        "approval": "pending", "automation": "registered", "handoff": "open",
-        "run": "claimed", "session": "open", "inbox": "raw",
-    }.get(tipo, "active")
+    if tipo in ids.SITUACOES:
+        return ids.SITUACOES[tipo][0]
+    return {"automation": "registered", "run": "claimed", "session": "open"}.get(tipo, "active")
+
+
+def conferir_situacao(tipo: str, valor: str) -> str:
+    """§7.7: um valor fora da lista deixaria o item pendente para sempre, sem avisar."""
+    validas = ids.SITUACOES.get(tipo)
+    if validas and valor not in validas:
+        raise ErroCosmos(f"situação inválida: `{valor}`; para {tipo}, use "
+                         f"{', '.join(validas)}", "schema")
+    return valor
 
 
 def criar(repo: Path, tipo: str, ator: str, opcoes: dict) -> dict:
@@ -276,6 +283,8 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
             fm["birthday"] = registros.conferir_aniversario(valor)
         elif chave == "due_date":
             fm["due_date"] = conferir_prazo(valor)
+        elif chave == "status":
+            fm["status"] = conferir_situacao(fm["type"], valor)
         elif chave in ("relationship", "times_per_week"):
             fm[chave] = valor
         elif chave in ("priority", "risk_hint", "model_policy", "project",
@@ -335,6 +344,15 @@ def registrar_evidencia(fm: dict, campo: str, valor, fonte: str) -> None:
             "detected_at": ids.agora(),
         })
     ev[campo] = {"value": valor, "source": fonte}
+
+
+def fontes(fm: dict) -> list:
+    return (fm.get("provenance") or {}).get("source_refs") or []
+
+
+def pendente_no_inbox(fm: dict, citados: set[str]) -> bool:
+    """§13: quem já virou fonte de outro item foi tratado, mesmo sem ser arquivado."""
+    return fm.get("status") not in ids.ENCERRADAS and fm.get("id") not in citados
 
 
 def carregar(repo: Path, entity_id: str) -> tuple[Path, dict, str]:

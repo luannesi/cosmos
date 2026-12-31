@@ -32,12 +32,12 @@ def _citados(fm: dict, corpo: str) -> set[str]:
     """Tudo o que esta entidade aponta: no texto e nos campos."""
     alvos = set(ids.links_do_corpo(corpo)) | {fm.get("project"), fm.get("parent_task")}
     alvos.update(r.get("target") for r in fm.get("relations") or [] if isinstance(r, dict))
-    alvos.update((fm.get("provenance") or {}).get("source_refs") or [])
+    alvos.update(entidades.fontes(fm))
     return alvos
 
 
 def _ler(repo: Path) -> tuple[list[dict], set[tuple[str, str]]]:
-    hoje, itens, citados = _dt.date.today(), {}, {}
+    hoje, itens, citados, lidos = _dt.date.today(), {}, {}, []
     for caminho in entidades.todas(repo):
         pasta = caminho.relative_to(repo).parts[0]
         if pasta in FORA:
@@ -48,9 +48,15 @@ def _ler(repo: Path) -> tuple[list[dict], set[tuple[str, str]]]:
         except Exception:       # arquivo quebrado é assunto do `cosmos validate`
             continue
         citados[eid] = _citados(fm, corpo)
+        lidos.append(fm)
         itens[eid] = {"id": eid, "pasta": pasta, "tipo": fm.get("type"),
                       "titulo": str(fm.get("title") or eid),
+                      "pendente": False,
                       "maturidade": fm.get("authority"), "idade": _idade(fm, hoje)}
+    fontes = {str(r) for fm in lidos for r in entidades.fontes(fm)}
+    for fm in lidos:
+        if fm.get("type") == "inbox":
+            itens[fm["id"]]["pendente"] = entidades.pendente_no_inbox(fm, fontes)
     ligacoes = {tuple(sorted((eid, alvo))) for eid, alvos in citados.items()
                 for alvo in alvos if alvo in itens and alvo != eid}
     ordem = sorted(itens.values(), key=lambda i: (i["pasta"], i["titulo"].casefold(), i["id"]))
@@ -66,7 +72,7 @@ def numeros(itens: list[dict], ligacoes: set[tuple[str, str]]) -> dict:
         "sem_ligacao": sum(i["id"] not in ligados for i in itens),
         "notas_semente": notas["draft"],
         "notas_evergreen": notas["canonical"],
-        "inbox_pendente": sum(i["tipo"] == "inbox" for i in itens),
+        "inbox_pendente": sum(i["pendente"] for i in itens),
         "paradas_90_dias": sum(i["idade"] > PARADA for i in itens),
     }
 

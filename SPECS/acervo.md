@@ -1,6 +1,6 @@
 # Acervo — especificação
 
-**Versão:** 1.3
+**Versão:** 1.4
 **Idioma normativo:** PT-BR
 **Documentos irmãos:** [Runtime](runtime.md) · [Integração com o Claude Code](integracao-claude-code.md)
 
@@ -460,6 +460,29 @@ Leitores preservam campos desconhecidos; breaking changes exigem nova `schema_ve
 
 O predicado `contradicts` é o que justifica a tabela. Duas decisões incompatíveis tomadas com dezoito meses de distância é o defeito que um segundo cérebro existe para detectar e que nenhuma busca encontra, porque o texto das duas é coerente isoladamente. A detecção é do **registro declarado**, não semântica: o sistema não infere contradição: ele exige que quem a percebe a declare, e daí em diante a mantém visível.
 
+### 7.7 Situações
+
+`status` só aceita os valores da lista do tipo; o primeiro é o de quem acaba de nascer.
+
+| Tipo | Valores |
+|---|---|
+| `project` | `active`, `idea`, `planned`, `blocked`, `paused`, `completed`, `cancelled`, `archived` |
+| `milestone` | `planned`, `active`, `done`, `cancelled` |
+| `task` | `todo`, `backlog`, `ready`, `in_progress`, `blocked`, `review`, `done`, `cancelled` |
+| `dependency` | `active`, `resolved`, `cancelled` |
+| `risk` | `open`, `mitigating`, `closed`, `materialized` |
+| `deliverable` | `planned`, `in_progress`, `delivered`, `accepted`, `rejected` |
+| `decision` | `proposed`, `analyzed`, `approved`, `decided`, `rejected`, `superseded`, `verified` |
+| `approval` | `pending`, `approved`, `rejected`, `expired` |
+| `handoff` | `open`, `accepted`, `closed` |
+| `inbox` | `raw`, `candidate`, `verified`, `consolidated`, `canonical`, `archived` |
+| `note`, `source`, `document`, `person` | `active`, `archived` |
+| `habit` | `active`, `paused`, `archived` |
+
+A CLI **MUST** recusar outro valor e dizer quais existem: um valor inventado deixaria o item pendente para sempre, sem aviso. Num arquivo editado à mão, é aviso do validador. Os tipos fora da tabela têm a situação gravada pelo runtime (§7.4).
+
+`done`, `completed`, `cancelled` e `archived` tiram o item das pendências: ele sai das listagens e dos números de projeto e de área.
+
 ## 8. PMMS — Project Management Markdown Schema
 
 PMMS é o contrato canônico de gerenciamento de projetos. Todos os exemplos são o **frontmatter** de um arquivo `.md`.
@@ -538,6 +561,8 @@ conflicts: []
 ```
 
 Invariantes: `done` é o único estado terminal de sucesso; `claimed_by` vazio ou `lease_until` expirado significa tarefa disponível; `has_conflict: true` bloqueia execução autônoma; `privacy: local_only` **MUST** implicar `execution: local` — o validador rejeita `local_only` com `execution: cloud|any`.
+
+**Concluir** (`cosmos task done`) grava `done`, limpa a reserva e o motivo de bloqueio e encerra como `completed` a execução em curso. Repetir não muda nada. `cosmos task release` é outra coisa: devolve a tarefa à fila.
 
 **Bloqueio e motivo.** `status: blocked` **MUST** vir acompanhado de `blocked_reason`; a notação `blocked(motivo)`, usada nestas specs e nos briefings, é a forma abreviada do par. Vocabulário fechado — ampliá-lo é mudança de schema:
 
@@ -685,7 +710,7 @@ id: DEC-20260918-R2VNH3
 type: decision
 schema_version: "1.0"
 title: ""
-status: proposed | analyzed | approved | rejected | superseded | verified
+status: proposed | analyzed | approved | decided | rejected | superseded | verified
 problem: ""
 context: ""
 objective: ""
@@ -840,6 +865,8 @@ Duas exclusões são normativas. Entidade com `authority: do-not-answer-from` **
 ```json
 {"event_id":"EVT-20260918-H4KDJ8","ts":"2026-09-18T12:00:00Z","actor":"agent:planner","surface":"cloud:claude-code","action":"update","entity_id":"TSK-20260918-K7Q2MX","run_id":"RUN-...","risk_class":"A1","policy":"default","approval_id":"","commit":"abc1234","summary":""}
 ```
+
+**Decisões do `guard`.** Cada comando de um agente gera um evento, e um commit para cada um encheria o histórico de ruído. O adapter **MAY** guardá-los fora da pasta de trabalho, dentro do `.git`, até o próximo commit do adapter ou o próximo `cosmos sync`, que **MUST** levá-los ao ledger. Quem lê o ledger pela CLI vê também os que esperam. Agente **MUST NOT** escrever em `.git/`.
 
 Invariantes: eventos de A2+ **MUST** referenciar `approval_id` ou a policy que dispensou aprovação; um commit que altera entidades sem evento correspondente é flag de validação (`integrity`).
 
@@ -1080,6 +1107,7 @@ Pontos que um implementador não conseguiria inferir da lista:
 
 - **`commit` e `sync` são do contrato, não do binding.** São o único caminho de commit e sincronização para agentes (Runtime §16): injetam os trailers **antes** do commit, recusam protected paths, exigem EVT correspondente e implementam a política de merge de §17.3 sem deixar marcador.
 - **A criação de entidade é genérica.** `cosmos <tipo> create|update|show|list` vale para todo tipo de §7.3, APV, AUT, HND e SRC inclusive. Promover, aprovar, expirar e fechar são operações do runtime (Runtime §38).
+- **`list` mostra o que está em aberto.** Ficam de fora o que terminou (§7.7) e o que é só de áreas arquivadas (§9.2); `--all` traz tudo. O inbox lista só o que ainda não foi tratado: nem arquivado, nem citado em `source_refs` por outro item. Tarefas vêm com `due_date`, `priority` e `project`, e o prazo mais próximo vem primeiro. As entidades de `runtime/` são listadas inteiras.
 - **Texto longo entra pela entrada padrão.** `--body -` e `--text -` leem o texto da entrada padrão, em UTF-8. É o caminho seguro para texto com várias linhas: um invólucro `.cmd` do Windows corta o argumento na primeira quebra de linha, sem erro.
 - **`policy set` não existe, e é deliberado.** Policies são protected paths editados por humano fora do caminho do modelo (§4.1). Não há comando de CLI que as escreva: se houvesse, ele seria o alvo óbvio de qualquer escalação.
 - **`promote` é o único caminho episódico → canônico, e é escrita comum.** Ele não tem privilégio: cria entidade pelo mesmo caminho de `cosmos <tipo> create`, com os mesmos trailers, o mesmo `guard` e o mesmo EVT. O que ele acrescenta é a proveniência (`origin: derived` e `source_refs` para o registro de origem) e o teto de `epistemic_status`. Um comando de promoção que escrevesse por fora seria a segunda via de escrita que §4.2 existe para impedir.

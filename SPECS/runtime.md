@@ -592,7 +592,7 @@ CLI: a parte de execução do comando `cosmos`. A do acervo está em Acervo §21
 
 ```text
 cosmos status | report
-cosmos task   claim|release <id>
+cosmos task   claim|release|done <id>      # done: Acervo §8.3
 cosmos run    checkpoint|act|abandon|resume <id>
 cosmos approval approve|reject|verify <id> [--note]
 cosmos delegate --task <id> --to <agent> --objective <texto>

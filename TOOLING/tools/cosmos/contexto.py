@@ -38,7 +38,10 @@ def montar(repo: Path, *, executor: str = "local", task: str = "",
         p_t = entidades.achar(repo, task)
         if p_t:
             slugs = mapa_areas.de(yamlio.ler(p_t)[0])
-    for slug in slugs:
+    # Sem recorte pedido (o início de uma conversa), valem todas as áreas em uso.
+    em_uso = [] if slugs or task or source else sorted(
+        s for s in mapa_areas.estados if not mapa_areas.arquivada(s))
+    for slug in slugs or em_uso:
         st = areas.ler(repo, slug)
         if st:
             ctx["state"].append({"area": slug, "title": st.get("title"),
@@ -69,6 +72,10 @@ def montar(repo: Path, *, executor: str = "local", task: str = "",
         # §9.2: área arquivada não entra sem ser pedida
         if not (task or source) and mapa_areas.dorme(fm) \
                 and not set(slugs) & set(mapa_areas.de(fm)):
+            continue
+        # §9.3: handoff encerrado e captura arquivada já foram tratados
+        if not (task or source) and fm.get("type") in ("handoff", "inbox") \
+                and fm.get("status") in ("closed", "archived"):
             continue
         # §16: local_only nunca entra em contexto de executor nuvem
         if fm.get("privacy") == "local_only" and executor == "cloud":

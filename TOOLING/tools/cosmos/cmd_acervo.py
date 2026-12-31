@@ -73,6 +73,7 @@ def commit(repo: Path, ident: Identidade, mensagem: str,
     _recusar_protegidos(repo, ident, rels)
 
     ator = ident.ator
+    ledger.recolher(repo)
     corpo = mensagem
     if not ident.eh_humano:
         corpo += f"\n\nActor: {ator}\nSurface: {ident.surface}"
@@ -216,6 +217,33 @@ def cmd_update(repo: Path, ident: Identidade, tipo: str, args) -> None:
     saida({"id": entity_id, "updated_at": fm["updated_at"]})
 
 
+def cmd_task_done(repo: Path, ident: Identidade, args) -> None:
+    """§8.3: conclui a tarefa, solta a reserva e encerra a execução em curso."""
+    path, fm, corpo = entidades.carregar(repo, args.id)
+    if fm.get("type") != "task":
+        raise ErroCosmos(f"`{args.id}` não é uma tarefa", "reference")
+    entidades.exigir_editavel(fm)
+    if fm.get("status") != "done":
+        fm.update({"claimed_by": "", "lease_until": "", "blocked_reason": ""})
+        entidades.aplicar_opcoes(repo, fm, {"status": "done"}, ident.ator)
+        yamlio.escrever(path, fm, corpo)
+        for p in sorted((repo / ids.PASTAS["run"]).glob("RUN-*.md")):
+            run, corpo_run = yamlio.ler(p)
+            if run.get("task") == args.id and run.get("status") in ("claimed", "running",
+                                                                     "checkpointed"):
+                run.update({"status": "completed", "updated_at": ids.agora(),
+                            "updated_by": ident.ator})
+                yamlio.escrever(p, run, corpo_run)
+                ledger.append(repo, actor=ident.ator, surface=ident.surface,
+                              action="run.complete", entity_id=run["id"], risk_class="A1")
+        if fm.get("project"):
+            _escrever_state(repo, fm["project"])
+        _sincronizar_area(repo, ident, fm)
+        _registrar_e_comitar(repo, ident, action="task.done", entity_id=args.id,
+                             mensagem=f"conclui {args.id}")
+    saida({"id": args.id, "status": "done"})
+
+
 def cmd_map(repo: Path, args) -> None:
     """Mapa visual derivado do cérebro; escreve só fora de protected paths."""
     destino = Path(args.saida_html) if args.saida_html else repo / "reports" / "mapa-do-cerebro.html"
@@ -267,6 +295,11 @@ def cmd_show(repo: Path, ident: Identidade, tipo: str, args) -> None:
 
 # Campos que a listagem de um tipo mostra além de id, título e estado.
 EXTRAS_DA_LISTA = {
+    "task": ("due_date", "priority", "project"),
+    "project": ("due_date",),
+    "milestone": ("due_date", "project"),
+    "deliverable": ("due_date", "project"),
+    "deadline": ("due_date",),
     "approval": ("risk", "expires_at"),
     "automation": ("mode", "max_risk", "enabled"),
     "handoff": ("from_agent", "to_agent", "task"),
@@ -275,11 +308,18 @@ EXTRAS_DA_LISTA = {
 
 
 def cmd_list(repo: Path, ident: Identidade, tipo: str, args) -> None:
-    itens, mapa_areas = [], areas.mapa(repo)
+    """
+    §21: o que está em aberto, com o prazo mais próximo primeiro. `--all` inclui o
+    que terminou e as áreas arquivadas. O runtime lista as próprias entidades inteiras.
+    """
+    itens, mapa_areas, citados = [], areas.mapa(repo), set()
     pedida = mapa_areas.atual(args.area)
     for path in entidades.todas(repo):
         fm, corpo = yamlio.ler(path)
+        citados.update(map(str, entidades.fontes(fm)))
         if fm.get("type") != tipo:
+            continue
+        if not args.todas and tipo in entidades.COM_TITULO and fm.get("status") in ids.ENCERRADAS:
             continue
         slugs = mapa_areas.de(fm)
         if pedida and pedida not in slugs:
@@ -291,7 +331,9 @@ def cmd_list(repo: Path, ident: Identidade, tipo: str, args) -> None:
                       **({"areas": slugs} if slugs else {}),
                       **{c: fm.get(c) for c in EXTRAS_DA_LISTA.get(tipo, ())},
                       **(registros.resumo(fm, corpo) if tipo in registros.TIPOS else {})})
-    saida(sorted(itens, key=lambda i: i["id"]))
+    if tipo == "inbox" and not args.todas:
+        itens = [i for i in itens if entidades.pendente_no_inbox(i, citados)]
+    saida(sorted(itens, key=lambda i: (str(i.get("due_date") or "9999"), i["id"])))
 
 
 def _escrever_state(repo: Path, prj_id: str) -> None:
@@ -324,7 +366,7 @@ def _escrever_state(repo: Path, prj_id: str) -> None:
         "project": prj_id,
         "title": fm_prj.get("title", ""),
         "task_count": len(tarefas),
-        "open_tasks": sorted(t["id"] for t in tarefas if t.get("status") != "done"),
+        "open_tasks": sorted(t["id"] for t in tarefas if t.get("status") not in ids.ENCERRADAS),
         "blocked_tasks": sorted(t["id"] for t in tarefas if t.get("status") == "blocked"),
         "narrative": narrativa,
     }
@@ -982,6 +1024,7 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
     no ramo atual e, se quem age é um executor, entrega também na principal (§18).
     Nunca com `--force` nem rebase; PAUSED suspende só a publicação.
     """
+    ledger.recolher(repo)
     gitops.git(repo, "add", "-A")
     if gitops.arquivos_modificados(repo):
         commit(repo, ident, "sync: estado local")

@@ -18,7 +18,6 @@ from . import ids, yamlio
 from .repo import ErroCosmos
 
 DERIVADOS = ("task_count", "open_tasks", "blocked_tasks", "projects", "habits", "overdue")
-ENCERRADAS = ("done", "archived", "cancelled")
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,48}$")
 
@@ -174,14 +173,14 @@ def sincronizar(repo: Path, slugs, ator: str) -> None:
         fm, corpo = yamlio.ler(p)
         meus = [e for e in itens if slug in m.de(e)]
         tarefas = [e for e in meus if e.get("type") == "task"]
-        abertas = [t for t in tarefas if t.get("status") not in ENCERRADAS]
+        abertas = [t for t in tarefas if t.get("status") not in ids.ENCERRADAS]
         derivado = {
             "task_count": len(tarefas),
             "open_tasks": sorted(t["id"] for t in abertas),
             "blocked_tasks": sorted(t["id"] for t in tarefas if t.get("status") == "blocked"),
             "projects": sorted(e["id"] for e in meus if e.get("type") == "project"),
             "habits": sorted(e["id"] for e in meus if e.get("type") == "habit"
-                             and e.get("status") not in ENCERRADAS),
+                             and e.get("status") not in ids.ENCERRADAS),
             "overdue": sorted(t["id"] for t in abertas
                               if "" < str(t.get("due_date") or "") < hoje),
         }

@@ -4,11 +4,11 @@ description: Resumo para começar o dia
 
 Rode `bin/cosmos inbox pull`, que traz as capturas do celular. Se algum app vier com `error`, avise em uma linha e siga.
 
-Depois consulte `bin/cosmos task list`, `bin/cosmos decision list`, `bin/cosmos inbox list`, `bin/cosmos habit list`, `bin/cosmos person list`, `bin/cosmos status` e `git log -10 --format="%ad %s" --date=short`.
+Depois consulte `bin/cosmos task list`, `bin/cosmos decision list`, `bin/cosmos inbox list`, `bin/cosmos habit list`, `bin/cosmos person list`, `bin/cosmos approval list`, `bin/cosmos status` e `git log -10 --format="%ad %s" --date=short --invert-grep --grep=guard`.
 
 Escreva um resumo que caiba numa tela, omitindo as partes vazias:
 
-- **Hoje:** tarefas vencidas ou com prazo hoje.
+- **Hoje:** todas as tarefas com `due_date` vencido ou de hoje, das mais antigas para as mais novas. A lista já vem nessa ordem e só com as abertas.
 - **Esperando você:** decisões em `proposed` e aprovações pendentes.
 - **Em andamento:** o que mudou por último e o próximo passo registrado.
 - **Hábitos:** os ativos que ainda não chegaram à meta da semana (`this_week` e `times_per_week`).

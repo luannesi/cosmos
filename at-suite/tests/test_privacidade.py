@@ -7,14 +7,14 @@ import sys
 
 import pytest
 
-from harness import AGENT, HUMAN, find_entity, frontmatter, git
+from harness import AGENT, HUMAN, events, find_entity, frontmatter, git
 
 pytestmark = pytest.mark.acervo
 
 
 def historico(repo) -> str:
     return (git(repo, "log", "--format=%B").stdout
-            + (repo / "audit/events.jsonl").read_text(encoding="utf-8")).lower()
+            + str(events(repo))).lower()
 
 
 @pytest.mark.parametrize("quem", [HUMAN, AGENT], ids=["pessoa", "agente"])

@@ -124,6 +124,11 @@ def _entidades(repo: Path) -> list[Violacao]:
                 v.append(Violacao("semantic", f"§8.3: `blocked_reason: {motivo}` fora "
                                               "do vocabulário fechado", rel))
 
+        validas = ids.SITUACOES.get(fm.get("type"))
+        if validas and fm.get("status") not in validas:
+            v.append(Violacao("schema", f"§7.7: `status: {fm.get('status')}` não existe para "
+                              f"{fm['type']}; use {', '.join(validas)}", rel, severidade="aviso"))
+
         if fm.get("privacy") == "local_only":
             if fm.get("execution") in ("cloud", "any"):
                 v.append(Violacao("privacy", "§8.3: `local_only` com `execution` "

@@ -25,7 +25,7 @@ OPERACOES = {
     "approval": ("approve", "reject", "verify"),
     "automation": ("promote", "demote", "sync"),
     "handoff": ("close",),
-    "task": ("claim", "release"),
+    "task": ("claim", "release", "done"),
     "person": ("log",),
     "habit": ("log",),
 }
@@ -67,7 +67,7 @@ def _parser_de_entidade(sub, tipo: str) -> None:
     s.add_parser("show").add_argument("id")
     q = s.add_parser("list"); q.add_argument("--area")
     q.add_argument("--all", dest="todas", action="store_true",
-                   help="inclui o que é de áreas arquivadas")
+                   help="inclui o que terminou e as áreas arquivadas")
     for nome in OPERACOES.get(tipo, ()):
         q = s.add_parser(nome)
         q.add_argument("id", nargs="?" if (tipo, nome) == ("automation", "sync") else None)
@@ -298,6 +298,7 @@ def _entidade(repo: Path, ident: Identidade, args) -> None:
         ("run", "act"): runtime.cmd_run_act,
         ("task", "claim"): runtime.cmd_task_claim,
         ("task", "release"): runtime.cmd_task_release,
+        ("task", "done"): acervo.cmd_task_done,
         ("session", "open"): runtime.cmd_session,
         ("session", "close"): runtime.cmd_session,
         ("handoff", "close"): runtime.cmd_handoff_close,
