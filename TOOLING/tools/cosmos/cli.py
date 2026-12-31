@@ -131,6 +131,8 @@ def _parser_do_acervo(sub) -> None:
     for flag in ("--agent", "--task", "--source", "--executor", "--surface", "--area"):
         p.add_argument(flag)
     p.add_argument("--as-of", dest="as_of")
+    p = sub.add_parser("undo", help="desfaz mudanças em itens, com uma gravação nova")
+    p.add_argument("commits", nargs="+", help="commits a desfazer, do mais antigo ao mais novo")
     p = sub.add_parser("map", help="gera o mapa do cérebro em HTML")
     p.add_argument("-o", "--out", dest="saida_html",
                    help="arquivo HTML de saída (padrão: reports/mapa-do-cerebro.html)")
@@ -425,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
         "promote": lambda: acervo.cmd_promote(repo, ident, args),
         "conflict": lambda: acervo.cmd_conflict(repo, ident, args),
         "area": lambda: acervo.cmd_area(repo, ident, args),
+        "undo": lambda: acervo.cmd_undo(repo, ident, args),
         "map": lambda: acervo.cmd_map(repo, args),
         "panel": lambda: acervo.cmd_panel(repo, args),
         "upgrade": lambda: acervo.cmd_upgrade(repo, ident, args),

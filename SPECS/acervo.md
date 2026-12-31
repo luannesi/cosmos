@@ -1,6 +1,6 @@
 # Acervo — especificação
 
-**Versão:** 1.4
+**Versão:** 1.5
 **Idioma normativo:** PT-BR
 **Documentos irmãos:** [Runtime](runtime.md) · [Integração com o Claude Code](integracao-claude-code.md)
 
@@ -1054,6 +1054,16 @@ Todo repositório declara em `metadata/tooling.yaml` um inteiro, `format_version
 
 **Várias máquinas.** As ferramentas viajam no repositório: a máquina atrasada as recebe no `cosmos sync`, que também completa entidades antigas que ela tenha criado. Se a máquina atrasada reescreveu uma nota que o upgrade renomeou, o sync dela **MAY** recusar sem alterar nada; rodar o upgrade também nela resolve.
 
+### 18.2 Desfazer
+
+`cosmos undo <commit>…` devolve os itens ao que eram antes dos commits informados. É uma gravação nova, com um evento `undo` por item: o histórico e o ledger **MUST NOT** ser reescritos.
+
+1. Só alcança itens (§7.3). Commit que toca protected path, aprovação, automação, reserva de tarefa ou configuração é recusado inteiro. A execução encerrada por `cosmos task done` volta junto com a tarefa.
+2. Item que mudou depois do commit é recusado, também se a mudança ainda não foi gravada no Git. Vários commits são conferidos antes de qualquer arquivo ser tocado, e viram um só.
+3. Item criado pelo commit sai do cérebro, e continua no histórico do Git. Se outro item já o cita, é recusado.
+4. Os estados de projeto e de área são refeitos, não restaurados (§9).
+5. Se a volta rebaixa `privacy` ou `execution`, é A4 (Runtime §14).
+
 ## 19. Views e índices
 
 Cada artefato declara `kind: canonical | derived | cache | temporary` no frontmatter. Todo conteúdo da camada episódica (§4.2) é `kind: cache` por definição, e o banco de índice de qualquer camada é `cache`: reconstruível, descartável, jamais fonte (§15). Agentes **MUST NOT** editar view derivada como canônica. Views possíveis: índices por status/projeto/área, Gantt, Kanban, risk matrix, decision index, graph, reports, `state.md`.
@@ -1087,6 +1097,7 @@ cosmos area create <slug> | sync [<slug>] | show <slug> | list | archive <slug> 
 cosmos area rename <slug> [<novo>] [--title]  # §9.2: o nome antigo continua a valer
 cosmos person log <PER-id> --text "…" [--date]  # registro datado (§7.3.2)
 cosmos habit log <HAB-id> [--date] [--text]    # marca o dia; repetir não duplica
+cosmos undo <commit>…                         # §18.2: volta atrás em mudanças de itens
 cosmos map | panel                           # retrato do cérebro em HTML; painel local
 cosmos promote <ref-episódica> --as <tipo> [--dry-run]   # §4.2: único caminho episódico → canônico
 cosmos episodic status | search "q"          # camada episódica (§4.2); somente leitura

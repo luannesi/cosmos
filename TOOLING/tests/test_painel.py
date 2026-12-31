@@ -14,7 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.cosmos import yamlio
-from tools.painel import servidor
+from tools.painel import escrita, servidor
 from tools.painel.leitura import Leitor, dobrar
 
 HOJE = dt.date.today()
@@ -45,7 +45,8 @@ def test_area_herdada_do_projeto(repo):
     prj = _gravar(repo, "projects/x", _id("PRJ", "A"), area="saude")
     tsk = _gravar(repo, "projects/x/tasks", _id("TSK", "A"), project=prj)
     est = Leitor(repo).estado()
-    assert next(i for i in est["itens"] if i["id"] == tsk)["area"] == "saude"
+    it = next(i for i in est["itens"] if i["id"] == tsk)
+    assert (it["area"], it["area_propria"]) == ("saude", "")
     assert est["areas"][0]["titulo"] == "Saúde"
     assert {"de": tsk, "para": prj, "tipo": "projeto"} in est["ligacoes"]
 
@@ -152,6 +153,24 @@ def test_escrita_exige_json(pedir):
         assert pedir("POST", "/api/captura", corpo, Content_Type="application/json")[0] == 400
 
 
+@pytest.mark.parametrize("corpo", [
+    {"id": "x", "acao": "concluir"}, {"id": _id("TSK", "B"), "acao": "concluir"},
+    {"id": _id("NTE", "A"), "acao": "concluir"}, {"id": _id("TSK", "A"), "acao": "apagar"},
+    {"id": _id("TSK", "A"), "acao": "mudar"}, {"id": _id("TSK", "A"), "acao": "mudar", "titulo": "x"},
+    {"id": _id("TSK", "A"), "acao": "mudar", "prazo": ["x"]}, {"id": _id("TSK", "A"), "acao": "triar", "destino": "task"},
+])
+def test_acao_desconhecida_ou_de_outro_tipo_e_recusada(repo, pedir, corpo):
+    _gravar(repo, "tasks", _id("TSK", "A"), status="todo")
+    _gravar(repo, "wiki", _id("NTE", "A"))
+    status, _, _ = pedir("POST", "/api/acao", json.dumps(corpo), Content_Type="application/json")
+    assert status in (400, 404)
+
+
+def test_so_desfaz_o_que_este_painel_fez(pedir):
+    for recibo in ("", "HEAD", "0" * 40, ["x"]):
+        assert pedir("POST", "/api/desfazer", json.dumps({"recibo": recibo}), Content_Type="application/json")[0] == 404
+
+
 @pytest.mark.parametrize("caminho", ["/../servidor.py", "/%2e%2e/servidor.py", "/api/item?id=../../AGENTS"])
 def test_nao_serve_caminho_arbitrario(pedir, caminho):
     assert pedir("GET", caminho)[0] == 404
@@ -164,7 +183,8 @@ def test_estado_igual_nao_reenvia_o_cerebro(pedir):
 
 # --------------------------------------------------------- cérebro de verdade
 
-def test_captura_entra_pelo_cosmos_num_cerebro_novo(tmp_path, monkeypatch):
+@pytest.fixture
+def cerebro(tmp_path, monkeypatch):
     cfg = tmp_path / "gitconfig"
     cfg.write_text("[user]\n\tname = Dona\n\temail = owner@example.invalid\n", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
@@ -174,17 +194,86 @@ def test_captura_entra_pelo_cosmos_num_cerebro_novo(tmp_path, monkeypatch):
     repo = tmp_path / "cerebro"
     repo.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
-    subprocess.run([sys.executable, str(servidor.acervo), "init", "--privacy-class", "personal"],
-                   cwd=repo, check=True, capture_output=True)
-    assert (repo / "tools" / "painel" / "pagina" / "app-painel.js").is_file()
-    assert (repo / "tools" / "painel" / "pagina" / "licenca-lucide.txt").is_file()
+    cosmos(repo, "init", "--privacy-class", "personal")
+    cosmos(repo, "area", "create", "casa", "--title", "Casa")
+    return repo
+
+
+def cosmos(repo: Path, *args) -> dict:
+    p = subprocess.run([sys.executable, str(servidor.acervo), *args], cwd=repo, check=True,
+                       capture_output=True, text=True, encoding="utf-8")
+    return json.loads(p.stdout) if p.stdout.startswith("{") else {}
+
+
+def git(repo: Path, *args) -> str:
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8").stdout
+
+
+def test_captura_entra_pelo_cosmos_num_cerebro_novo(cerebro):
+    assert (cerebro / "tools" / "painel" / "pagina" / "app-painel.js").is_file()
+    assert (cerebro / "tools" / "painel" / "pagina" / "licenca-lucide.txt").is_file()
 
     texto = '-começa com hífen, "aspas" e\nduas linhas'
-    eid = servidor.capturar(repo, texto)
-    item = Leitor(repo).item(eid)
+    eid = escrita.capturar(cerebro, texto)
+    item = Leitor(cerebro).item(eid)
     assert item["corpo"].strip() == texto and item["grupo"] == "inbox"
-    log = subprocess.run(["git", "log", "-1", "--format=%s"], cwd=repo, capture_output=True, text=True)
-    assert eid in log.stdout
+    assert eid in git(cerebro, "log", "-1", "--format=%s")
+
+
+def test_agir_e_desfazer_num_cerebro_de_verdade(cerebro):
+    painel = escrita.Escritor(cerebro)
+    tsk = cosmos(cerebro, "task", "create", "--title", "Pintar", "--due-date", HOJE.isoformat())["id"]
+    hab = cosmos(cerebro, "habit", "create", "--title", "Correr")["id"]
+    item = lambda eid: Leitor(cerebro).item(eid)
+    antes = item(tsk)
+
+    # O que a pessoa escreveu num editor não entra na mudança do painel, nem some com ela.
+    nota = cerebro / "rascunho.md"
+    nota.write_text("à mão\n", encoding="utf-8")
+    feito = painel.agir(tsk, "concluir", {})
+    assert item(tsk)["grupo"] == "" and nota.exists()
+    assert "rascunho.md" not in git(cerebro, "show", "--name-only", "--format=", "HEAD")
+    painel.desfazer(feito)
+    assert item(tsk) == antes and nota.read_text(encoding="utf-8") == "à mão\n"
+
+    amanha = (HOJE + dt.timedelta(days=1)).isoformat()
+    mudou = painel.agir(tsk, "mudar", {"prazo": amanha, "prioridade": "high", "area": "casa", "situacao": "in_progress"})
+    it = item(tsk)
+    assert (it["prazo"], it["prioridade"], it["area"], it["situacao"]) == (amanha, "high", "casa", "in_progress")
+    painel.agir(tsk, "mudar", {"prazo": "", "area": ""})
+    assert (item(tsk)["prazo"], item(tsk)["area"]) == ("", "")
+    with pytest.raises(escrita.Recusa, match="mudou depois"):
+        painel.desfazer(mudou)
+
+    cosmos(cerebro, "task", "update", tsk, "--field", "status=blocked", "--field", "blocked_reason=manual")
+    painel.agir(tsk, "mudar", {"situacao": "todo"})
+    assert item(tsk)["motivo_bloqueio"] == ""
+
+    marca = painel.agir(hab, "registrar", {})
+    assert item(hab)["resumo"]["last"] == HOJE.isoformat()
+    painel.desfazer(marca)
+    assert item(hab)["resumo"]["last"] == ""
+    with pytest.raises(escrita.Recusa):         # cada recibo vale uma vez
+        painel.desfazer(marca)
+    assert not git(cerebro, "status", "--porcelain")
+
+
+@pytest.mark.parametrize("destino,tipo,grupo", [("task", "task", "hoje"), ("note", "note", "rascunho"),
+                                                ("source", "source", ""), ("archive", None, None)])
+def test_triagem_leva_a_captura_ao_destino_e_volta(cerebro, destino, tipo, grupo):
+    painel, texto = escrita.Escritor(cerebro), "-tinta azul\npara a sala"
+    inb = escrita.capturar(cerebro, texto)
+    feito = painel.agir(inb, "triar", {"destino": destino, "titulo": "--tinta", "area": "casa",
+                                       "prazo": HOJE.isoformat()})
+    itens = _itens(cerebro)
+    assert itens[inb]["situacao"] == "archived" and not itens[inb]["grupo"]
+    novos = [i for i in itens.values() if i["id"] != inb and i["tipo"] != "automation"]
+    assert [(i["tipo"], i["grupo"], i["titulo"], i["area"]) for i in novos] == \
+        ([(tipo, grupo, "--tinta", "casa")] if tipo else [])
+    if tipo:
+        assert Leitor(cerebro).item(novos[0]["id"])["corpo"].strip() == texto
+    painel.desfazer(feito)
+    assert [(i["id"], i["grupo"]) for i in _itens(cerebro).values() if i["tipo"] != "automation"] == [(inb, "inbox")]
 
 
 def test_item_em_varias_areas_e_area_arquivada(repo):

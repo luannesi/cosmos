@@ -269,6 +269,90 @@ dialog .acoes { justify-content: end; }
   align-items: center; gap: 12px; padding: 12px 20px; border-radius: 10px; background: var(--surface);
   border: 1px solid var(--border); box-shadow: var(--shadow-float); width: max-content; max-width: calc(100vw - 32px); }
 #recado .icone { color: var(--success); }
+/* linha: o círculo conclui, o resto abre */
+.linha { grid-template-columns: 24px minmax(0, 1fr) auto; padding: 0 8px; align-items: stretch; }
+div.linha:not([aria-current]):hover { background: none; }
+.linha > .abrir { text-align: left; padding: 12px 0; min-width: 0; grid-column: 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; border-radius: 10px; }
+.linha > .abrir:hover .titulo:first-child { color: var(--accent-text); }
+.linha > .marca { margin: 15px 4px 0; }
+.fazer { position: relative; width: 24px; height: 48px; padding: 0; color: var(--border-strong); display: grid; justify-items: center; align-content: start; padding-top: 12px; }
+.fazer::before { content: ""; position: absolute; inset: 0 -10px; }
+.fazer i { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center; color: inherit; }
+.fazer.atrasado { color: var(--danger); } .fazer.hoje { color: var(--warning); } .fazer.de-habito { color: var(--text-2); }
+.fazer .icone { width: 14px; height: 14px; stroke-width: 2.5; opacity: 0; color: var(--bg); }
+.fazer:hover i, .fazer.feito i { background: var(--success); border-color: var(--success); }
+.fazer:hover .icone, .fazer.feito .icone { opacity: 1; }
+.linha.saindo .titulo:first-child { color: var(--text-2); text-decoration: line-through; }
+.mais { width: 100%; min-height: 48px; text-align: left; color: var(--text-2); padding: 0 0 0 36px; }
+.mais:hover { color: var(--text); }
+.secao .elo { margin-left: auto; font-weight: 400; min-height: 44px; margin-block: -12px; text-decoration: none; }
+/* Zen */
+.volta .feito .traco { stroke: var(--success); stroke-width: 3px; }
+.volta .feito { cursor: default; }
+.foco-caixa { position: relative; width: 74%; display: grid; justify-items: center; }
+.foco-caixa .foco { width: 100%; }
+.base-zen .elos { display: flex; justify-content: center; gap: 8px; }
+.base-zen .discreto { padding: 0 8px; white-space: nowrap; }
+/* recado com desfazer */
+#recado:not(:empty) { padding: 4px 8px 4px 20px; min-height: 56px; z-index: 5; }
+#recado .elo { min-height: 44px; padding: 0 12px; text-decoration: none; font-weight: 500; color: var(--accent); }
+#recado.falha .icone { color: var(--danger); }
+/* ficha que se edita */
+.ficha { align-items: center; gap: 0 16px; }
+.ficha dt, .ficha dd { min-height: 28px; display: flex; align-items: center; }
+.ficha dd.editavel { min-height: 48px; }
+.campo { min-height: 44px; width: 100%; max-width: 280px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 15px; color: var(--text);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.campo:hover { border-color: var(--border-strong); }
+select.campo { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--text-2) 50%), linear-gradient(-45deg, transparent 50%, var(--text-2) 50%); background-size: 5px 5px; background-repeat: no-repeat; background-position: right 17px center, right 12px center; padding-right: 32px; }
+.campo .icone { color: var(--text-2); }
+.arquivo { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 13px; color: var(--text-2); }
+.arquivo code { flex: 1; min-width: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arquivo .discreto { padding: 0 4px; white-space: nowrap; }
+.base .uma { grid-template-columns: 1fr; }
+/* adiar */
+#adiar h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#adiar .opcoes { display: grid; }
+#adiar .opcoes button, #adiar .opcoes label { min-height: 52px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); font-size: 15px; color: var(--text); padding: 0; text-align: left; }
+#adiar .opcoes button:hover { color: var(--accent-text); }
+#adiar input { min-height: 44px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 0 12px; background: var(--bg); }
+@media (max-width: 599px) { #adiar { margin: auto 0 0; width: 100%; max-width: none; border-radius: 16px 16px 0 0; border-width: 1px 0 0; } }
+/* triagem */
+.triagem { display: grid; gap: 16px 24px; align-items: start; padding-top: 8px; }
+.andamento { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.andamento i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+.captura { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 24px; display: grid; gap: 8px; align-content: start; }
+.captura .grande { font-size: 24px; line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }
+.destinos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.destino { min-height: 72px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); display: grid; justify-items: center; align-content: center; gap: 4px; font-size: 13px; padding: 0; }
+.destino .icone { color: var(--text-2); }
+.destino[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-text); }
+.destino[aria-pressed="true"] .icone { color: inherit; }
+.decidir { display: grid; gap: 16px; align-content: start; }
+.decidir .rotulo { font-size: 13px; color: var(--text-2); display: grid; gap: 8px; }
+.decidir input.campo { max-width: none; border-color: var(--border-strong); }
+.decidir .chip { padding: 0 12px; min-height: 44px; border-radius: 22px; }
+.fim { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 64px 0; }
+.fim > .icone { color: var(--success); width: 32px; height: 32px; }
+.fim .grande { font-size: 24px; font-weight: 500; }
+@media (min-width: 960px) { .triagem { grid-template-columns: 1fr 1fr; } .triagem .andamento-caixa { grid-column: 1 / -1; } .larga { max-width: 1040px; } }
+/* hábito no cockpit */
+.cockpit .habito { grid-template-columns: 24px minmax(0, 1fr) auto 44px; padding: 0; }
+.cockpit .habito .nome { text-align: left; min-height: 48px; padding: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .fazer i, .fazer .icone { transition: background-color .15s, opacity .15s; }
+  .volta .traco { transition: stroke .2s; }
+}
+.item { grid-template-columns: minmax(0, 1fr); }
+.linha .texto > .titulo:first-child { -webkit-line-clamp: 3; }
+#tela[data-tela="zen"] ~ #recado:not(:empty) { bottom: 148px; }
+.ultimo { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; color: var(--text-2); }
+.ultimo .posicao { flex: 1; }
+.ultimo .icone { color: var(--success); }
+.ultimo .elo { min-height: 44px; padding: 0 0 0 8px; text-decoration: none; font-weight: 500; }
+.andamento-caixa.decidir { gap: 0; }
+.captura .inteiro:empty { display: none; }
+.captura .inteiro { color: var(--text-2); max-height: 40vh; overflow-y: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .linha, .redondo, .chip, .secundario { transition: background-color .15s; }
 }

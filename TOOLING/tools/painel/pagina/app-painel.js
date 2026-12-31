@@ -124,12 +124,15 @@ const resumo = it => !it.resumo ? "" : it.tipo === "habit"
   : it.resumo.last_contact && `último registro ${quando(it.resumo.last_contact)}`;
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
-function recado(texto, id) {
+function recado(texto, id, voltarAtras, rotulo = "Desfazer", falha = false) {
   const r = $("#recado");
-  r.replaceChildren(icone("circle-check"), texto,
-    ...(id ? [el("button", { class: "elo", type: "button", onclick: () => { r.replaceChildren(); ir(`item/${id}`); } }, "Abrir")] : []));
+  r.className = falha ? "falha" : "";
+  r.replaceChildren(icone(falha ? "triangle-alert" : "circle-check"), el("span", {}, texto),
+    ...(id ? [el("button", { class: "elo", type: "button", onclick: () => { r.replaceChildren(); ir(`item/${id}`); } }, "Abrir")] : []),
+    ...(voltarAtras ? [el("button", { class: "elo", type: "button", onclick: () => { r.replaceChildren(); voltarAtras(); } }, rotulo)] : []));
+  if (!id && !voltarAtras) r.append(el("span"));
   clearTimeout(recado.t);
-  recado.t = setTimeout(() => r.replaceChildren(), 6000);
+  recado.t = setTimeout(() => r.replaceChildren(), voltarAtras ? 10000 : 5000);
 }
 function avisar(texto) { const a = $("#aviso"); a.hidden = !texto; a.textContent = texto ?? ""; }
 
@@ -142,6 +145,7 @@ const largo = matchMedia("(min-width: 960px)");
 function voltar() { history.state?.dentro ? history.back() : ir(""); }
 addEventListener("hashchange", () => {
   history.replaceState({ dentro: true }, "");
+  if (rota()[0] !== "triagem") { conta = {}; pulados.clear(); atualTriagem = null; }
   mostrar(true);
 });
 
@@ -159,6 +163,7 @@ function mostrar(mudouTela = false) {
 
   // No Pro, trocar de item não refaz a tela: o mapa e a lista ficam onde estão.
   if (inicioPro && tela.dataset.tela === "pro") { atualizarPro(noPainel ? arg : null, mudouTela); return; }
+  const mesma = !mudouTela && tela.dataset.tela === nome;
   mapa?.destruir(); mapa = null;
   tela.dataset.tela = inicioPro ? "pro" : nome || modo;
   if (modo !== "pro" && nome !== "mapa" && nome !== "item") semFiltros();
@@ -166,8 +171,9 @@ function mostrar(mudouTela = false) {
   if (inicioPro) { telaPro(); atualizarPro(noPainel ? arg : null, false); }
   else if (nome === "item") telaItem(arg, rolagem);
   else if (nome === "mapa") telaMapa();
-  else if (nome === "saude") telaSaude();
+  else if (nome === "saude") telaSaude(mesma);
   else if (nome === "ajustes") telaAjustes();
+  else if (nome === "triagem") telaTriagem();
   else if (modo === "zen") telaZen();
   else telaMinimal();
   const nova = tela.querySelector(".rolagem");
@@ -196,11 +202,13 @@ function linha(it, escolhido) {
   if (it.arquivado) partes.push("Arquivado");
   if (it.local) partes.push("Só neste computador");
   const trecho = achados?.get(it.id);
-  return el("button", { class: "linha", type: "button", "data-id": it.id, "aria-current": escolhido === it.id && "true",
-    onclick: () => ir(`item/${it.id}`) },
-    marca(it), el("span", { class: "texto" }, el("span", { class: "titulo" }, it.titulo),
-      el("span", { class: "meta" }, partes.filter(Boolean).join(" · ")), trecho && el("span", { class: "meta titulo" }, trecho)),
-    etiquetaPrazo(it));
+  const faz = it.tipo === "task" || it.tipo === "habit";
+  return el("div", { class: "linha", "data-id": it.id, "aria-current": escolhido === it.id && "true" },
+    faz ? botaoFazer(it) : marca(it),
+    el("button", { class: "abrir", type: "button", onclick: () => ir(`item/${it.id}`) },
+      el("span", { class: "texto" }, el("span", { class: "titulo" }, it.titulo),
+        el("span", { class: "meta" }, partes.filter(Boolean).join(" · ")), trecho && el("span", { class: "meta titulo" }, trecho)),
+      etiquetaPrazo(it)));
 }
 
 function secoes(pares, escolhido) {
@@ -210,9 +218,13 @@ function secoes(pares, escolhido) {
   for (const [titulo, itens] of pares) {
     total += itens.length;
     if (!itens.length || falta <= 0) continue;
-    saida.push(el("section", { class: "grupo" }, el("h2", { class: "secao" }, titulo, el("span", {}, String(itens.length))),
-      ...itens.slice(0, falta).map(i => linha(i, escolhido))));
-    falta -= itens.length;
+    const curta = !achados && itens.length > 7 && !secaoAberta.has(titulo), visiveis = curta ? itens.slice(0, 5) : itens.slice(0, falta);
+    if (escolhido && curta && itens.some(i => i.id === escolhido) && !visiveis.some(i => i.id === escolhido)) visiveis.push(itens.find(i => i.id === escolhido));
+    saida.push(el("section", { class: "grupo" }, el("h2", { class: "secao" }, titulo, el("span", {}, String(itens.length)),
+        titulo === "Caixa de entrada" && el("button", { class: "elo", type: "button", onclick: () => ir("triagem") }, "Fazer triagem")),
+      ...visiveis.map(i => linha(i, escolhido)),
+      curta && el("button", { class: "mais", type: "button", onclick: () => { secaoAberta.add(titulo); mostrar(); } }, `Ver mais ${itens.length - visiveis.length}`)));
+    falta -= visiveis.length;
   }
   if (falta < 0) saida.push(el("p", { class: "vazio" }, `Mostrando 400 de ${total}. Use a busca ou os filtros para chegar ao resto`));
   return saida;
@@ -258,7 +270,9 @@ function limparBusca() {
 }
 
 const base = () => el("footer", { class: "base" }, el("div", { class: "coluna" },
-  el("button", { class: "secundario", type: "button", onclick: () => ir("mapa") }, "Mapa"),
+  modo === "pro" && largo.matches      // o mapa já está na tela
+    ? el("button", { class: "secundario", type: "button", onclick: () => ir("triagem") }, `Triagem (${naCaixa().length})`)
+    : el("button", { class: "secundario", type: "button", onclick: () => ir("mapa") }, "Mapa"),
   el("button", { class: "primario", type: "button", onclick: abrirCaptura }, "Capturar")));
 
 const cerebroVazio = () => el("p", { class: "vazio" }, dados.itens.length
@@ -271,14 +285,15 @@ const cerebroVazio = () => el("p", { class: "vazio" }, dados.itens.length
 // Sem pendência, a volta fica inteira e quieta, com o próximo assunto no meio.
 let focoZen = null;
 function volta(fila, atual) {
+  const feitos = feitosDeHoje();
   const R = 220, ponto = a => `${(240 + R * Math.cos(a)).toFixed(1)} ${(240 + R * Math.sin(a)).toFixed(1)}`;
   const s = desenho("svg", { viewBox: "0 0 480 480", class: "volta", role: "group", "aria-label": "Pendências de hoje" });
-  if (fila.length < 2) {
+  if (fila.length + feitos.length < 2) {
     s.append(desenho("circle", { cx: 240, cy: 240, r: R, class: `traco ${fila[0]?.grupo ?? "quieto"} ${fila.length ? "atual" : ""}` }));
     s.setAttribute("aria-hidden", "true");
     return s;
   }
-  const passo = Math.PI * 2 / fila.length, meio = passo / 2 - Math.min(0.07, passo * 0.22);
+  const passo = Math.PI * 2 / (fila.length + feitos.length), meio = passo / 2 - Math.min(0.07, passo * 0.22);
   fila.forEach((it, k) => {
     const a = -Math.PI / 2 + k * passo, d = `M${ponto(a - meio)}A${R} ${R} 0 0 1 ${ponto(a + meio)}`;
     const focar = () => { focoZen = it.id; telaZen(); tela.querySelector(`[data-k="${k}"]`).focus(); };
@@ -286,6 +301,10 @@ function volta(fila, atual) {
       onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focar(); } } },
       desenho("title", {}, it.titulo), desenho("path", { d, class: "toque" }),
       desenho("path", { d, class: `traco ${it.grupo} ${it === atual ? "atual" : ""}` })));
+  });
+  feitos.forEach((it, j) => {
+    const a = -Math.PI / 2 + (fila.length + j) * passo;
+    s.append(desenho("g", { class: "feito" }, desenho("title", {}, `Feito: ${it.titulo}`), desenho("path", { d: `M${ponto(a - meio)}A${R} ${R} 0 0 1 ${ponto(a + meio)}`, class: "traco" })));
   });
   return s;
 }
@@ -302,14 +321,18 @@ function telaZen() {
     foco = el("button", { class: "foco", type: "button", onclick: () => ir(`item/${it.id}`) },
       el("span", { class: `etiqueta ${it.grupo}` }, it.grupo === "atrasado" ? `Venceu ${quando(it.prazo)}` : motivo),
       el("span", { class: "grande" }, it.titulo),
-      el("span", { class: "meta" }, [nomeAreas(it), hoje.length > 1 && `${hoje.indexOf(it) + 1} de ${hoje.length} para hoje`].filter(Boolean).join(" · ")));
+      el("span", { class: "meta" }, [nomeAreas(it), hoje.length > 0 && [feitosDeHoje().length > 0 && plural(feitosDeHoje().length, "feito", "feitos"), hoje.includes(it) && `${hoje.length === 1 ? "falta 1" : `faltam ${hoje.length}`} para hoje`].filter(Boolean).join(", ")].filter(Boolean).join(" · ")));
   }
+  const [principal, segunda] = it ? acoesDe(it) : [];
+  const [rotulo, fazer] = principal ?? (it ? ["Abrir", () => ir(`item/${it.id}`)] : ["Capturar", abrirCaptura]);
   tela.replaceChildren(
     el("header", { class: "topo" }, el("h1", { "aria-label": "Cosmos" }), botaoIcone("settings", "Ajustes", () => ir("ajustes"))),
-    el("div", { class: "zen" }, el("div", { class: "palco" }, volta(hoje, it), foco)),
+    el("div", { class: "zen" }, el("div", { class: "palco" }, volta(hoje, it), el("div", { class: "foco-caixa" }, foco,
+      segunda && el("button", { class: "discreto", type: "button", onclick: segunda[1] }, segunda[0])))),
     el("footer", { class: "base-zen" }, el("div", { class: "coluna" },
-      el("button", { class: "discreto", type: "button", onclick: () => ir("lista") }, ab.length ? `Ver tudo em aberto (${ab.length})` : "Buscar no cérebro"),
-      el("button", { class: "primario", type: "button", onclick: abrirCaptura }, "Capturar"))));
+      el("div", { class: "elos" }, el("button", { class: "discreto", type: "button", onclick: () => ir("lista") }, ab.length ? `Ver tudo em aberto (${ab.length})` : "Buscar no cérebro"),
+        it && el("button", { class: "discreto", type: "button", onclick: abrirCaptura }, "Capturar")),
+      el("button", { class: "primario", type: "button", onclick: principal ? aoGravar(fazer) : fazer }, rotulo))));
 }
 
 // Tarefa sem prazo vencido nem para hoje: a semana primeiro, e uma lista só não fica longa demais.
@@ -474,13 +497,29 @@ async function carregarItem(id, lugar, fechar, focar) {
   const elo = (alvo, rotulo) => porId.has(alvo)
     ? el("button", { class: "elo", type: "button", onclick: () => ir(`item/${alvo}`) }, rotulo || porId.get(alvo).titulo)
     : el("span", { class: "meta" }, `${rotulo || alvo} (não encontrado)`);
-  const ficha = [
+  const seletor = (nome, opcoes, atual, mudou) => {
+    const todas = atual in opcoes ? opcoes : { [atual]: SITUACOES[atual] ?? atual, ...opcoes };
+    const s = el("select", { class: "campo", "aria-label": nome, onchange: () => mudou(s.value) },
+      ...Object.entries(todas).map(([v, t]) => el("option", { value: v }, t)));
+    s.value = atual;
+    return s;
+  };
+  const nomes = Object.fromEntries([["", it.area && !it.area_propria ? `${nomeArea(it.area)} (do projeto)` : "Sem área"], ...areasEmUso().map(a => [a.slug, a.titulo])]);
+  const mudarArea = v => escolher(id, { area: v }, v ? `Área: ${nomes[v]}` : "Área retirada");
+  const areaCampo = it.areas.length < 2 && it.tipo !== "inbox" && !it.caminho.startsWith("runtime/") && (it.area_propria in nomes) && seletor("Área", nomes, it.area_propria, mudarArea);
+  const ficha = it.tipo === "task" ? [
+    ["Situação", seletor("Situação", DE_TAREFA, it.situacao, v => escolher(id, { situacao: v }, `Situação: ${SITUACOES[v].toLowerCase()}`))],
+    ["Prazo", el("button", { class: "campo", type: "button", onclick: () => abrirAdiar(it) }, it.prazo ? el("span", {}, `${dataCurta(it.prazo)}, `, el("span", { class: it.grupo === "atrasado" && "atrasado" }, quando(it.prazo))) : "Sem prazo", icone("calendar"))],
+    ["Prioridade", seletor("Prioridade", PRIORIDADES, it.prioridade || "normal", v => escolher(id, { prioridade: v }, `Prioridade: ${PRIORIDADES[v].toLowerCase()}`))],
+    ["Área", areaCampo || nomeAreas(it)], ["Atualizado", quando(it.dia)],
+  ] : [
     ["Situação", (SITUACOES[it.situacao] ?? it.situacao) + (it.motivo_bloqueio ? `: ${it.motivo_bloqueio}` : "")],
-    ["Prazo", porId.has(id) && etiquetaPrazo(porId.get(id)) || it.prazo && quando(it.prazo)], ["Área", nomeAreas(it)], ["Registros", resumo(it)],
+    ["Prazo", porId.has(id) && etiquetaPrazo(porId.get(id)) || it.prazo && quando(it.prazo)], ["Área", areaCampo || nomeAreas(it)], ["Registros", resumo(it)],
     ["Quem é", it.resumo?.relationship], ["Aniversário", it.resumo?.birthday && aniversario(it.resumo.birthday)],
     ["Maturidade", it.tipo === "note" && (MATURIDADE[it.autoridade] ?? it.autoridade)],
-    ["Atualizado", quando(it.dia)], ["Arquivo", it.caminho],
+    ["Atualizado", quando(it.dia)],
   ].filter(([, v]) => v);
+  const acoes = acoesDe(it);
   const saem = dados.ligacoes.filter(l => l.de === id), chegam = dados.ligacoes.filter(l => l.para === id);
   const bloco = (titulo, alvos) => alvos.length > 0 && el("section", {}, el("h3", {}, titulo), ...alvos.map(a => linha(porId.get(a))));
   const porTipo = Map.groupBy ? Map.groupBy(saem, l => ELOS[l.tipo] ?? "Ligado a")
@@ -489,14 +528,19 @@ async function carregarItem(id, lugar, fechar, focar) {
   const repetido = it.corpo.trim() === it.titulo;
   lugar.replaceChildren(el("article", { class: "item" },
     el("div", { class: "cabeca" }, el("div", {}, fechar && el("p", { class: "meta" }, TIPOS[it.tipo] ?? it.tipo), titulo), fechar),
-    el("dl", { class: "ficha" }, ...ficha.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])),
+    el("dl", { class: "ficha" }, ...ficha.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { class: v.classList?.contains("campo") && "editavel" }, v)])),
+    fechar && acoes.length > 0 && el("div", { class: "acoes" }, ...acoes.map(([t, f, ic]) => el("button", { class: "secundario", type: "button", onclick: aoGravar(f) }, ic && icone(ic), t))),
     !repetido && it.corpo.trim() && markdown(it.corpo, elo),
-    el("div", { class: "acoes" }, el("button", { class: "secundario", type: "button", onclick: async () => {
-      try { await pedir("/api/abrir", { id }); recado("Arquivo aberto no seu editor"); } catch (e) { avisar(e.message); }
-    } }, icone("external-link"), "Abrir arquivo")),
     ...[...porTipo].map(([t, ls]) => bloco(t, ls.map(l => l.para))),
     bloco("Citado por", chegam.map(l => l.de)),
-    !saem.length && !chegam.length && it.no_mapa && el("p", { class: "meta" }, "Ainda sem ligação com outros itens")));
+    !saem.length && !chegam.length && it.no_mapa && el("p", { class: "meta" }, "Ainda sem ligação com outros itens"),
+    el("div", { class: "arquivo" }, el("code", { title: it.caminho }, it.caminho), el("button", { class: "discreto", type: "button", onclick: async () => {
+      try { await pedir("/api/abrir", { id }); recado("Arquivo aberto no seu editor"); } catch (e) { avisar(e.message); } } }, "Abrir arquivo"))));
+  if (!fechar) {
+    tela.querySelector(".base")?.remove();
+    if (acoes.length) tela.append(el("footer", { class: "base" }, el("div", { class: `coluna ${acoes.length < 2 ? "uma" : ""}` },
+      ...[...acoes].reverse().map(([t, f], k) => el("button", { class: k === acoes.length - 1 ? "primario" : "secundario", type: "button", onclick: aoGravar(f) }, t)))));
+  }
   if (focar) titulo.focus({ preventScroll: true });
 }
 
@@ -550,9 +594,9 @@ function cartaoAreas(areas) {
   return cartao;
 }
 
-async function telaSaude() {
-  const lugar = el("div", { class: "cockpit" }, el("p", { class: "vazio" }, "Verificando"));
-  tela.replaceChildren(topo("Cockpit"), el("div", { class: "rolagem" }, lugar));
+async function telaSaude(mesma) {
+  const lugar = mesma && tela.querySelector(".cockpit") || el("div", { class: "cockpit" }, el("p", { class: "vazio" }, "Verificando"));
+  if (!lugar.isConnected) tela.replaceChildren(topo("Cockpit"), el("div", { class: "rolagem" }, lugar));
   const n = numeroTela;
   let s;
   try { s = await pedir("/api/saude"); } catch (e) { lugar.replaceChildren(el("p", { class: "vazio" }, e.message)); return; }
@@ -582,7 +626,7 @@ async function telaSaude() {
       ...s.verificacoes.sort((a, b) => peso[a.estado] - peso[b.estado]).map(verifica)),
     habitos.length > 0 && cartao("Hábitos da semana", ...habitos.map(i => {
       const { this_week: feitos, times_per_week: vezes } = i.resumo;
-      return el("button", { class: "habito", type: "button", onclick: () => ir(`item/${i.id}`) }, el("span", {}, i.titulo),
+      return el("div", { class: "habito" }, botaoFazer(i), el("button", { class: "nome", type: "button", onclick: () => ir(`item/${i.id}`) }, i.titulo),
         el("span", { class: `pontos ${feitos >= vezes ? "completo" : ""}`, "aria-hidden": "true" }, ...Array.from({ length: Math.min(vezes, 7) }, (_, k) => el("i", { class: k < feitos && "feito" }))),
         el("span", { class: "meta" }, `${feitos} de ${vezes}`));
     })),
@@ -609,8 +653,159 @@ function telaAjustes() {
     el("h2", { class: "secao" }, "Aparência"), escolha("Aparência", TEMAS, tema, v => { tema = v; guardar("tema", v); aplicarTema(); }),
     el("h2", { class: "secao" }, "Este cérebro"), el("div", { class: "cartao" },
       el("div", { class: "verifica" }, el("div", {}, el("h2", {}, dados.cerebro),
-        el("p", { class: "meta" }, `${plural(dados.itens.length, "item", "itens")}, ${plural(dados.ligacoes.length, "ligação", "ligações")} e ${plural(areasEmUso().length, "área", "áreas")}. O painel só lê; a captura é a única gravação`))),
+        el("p", { class: "meta" }, `${plural(dados.itens.length, "item", "itens")}, ${plural(dados.ligacoes.length, "ligação", "ligações")} e ${plural(areasEmUso().length, "área", "áreas")}. Cada mudança feita aqui entra no histórico do Git`))),
       el("button", { class: "discreto", type: "button", onclick: () => ir("saude") }, "Abrir o cockpit")))));
+}
+
+// ------------------------------------------------------------- agir
+
+const ENCERRADAS = ["done", "completed", "cancelled", "archived"];
+const PRIORIDADES = { critical: "Crítica", high: "Alta", normal: "Normal", low: "Baixa" };
+// Sem "Bloqueada": bloqueio pede um motivo, e quem o grava é o runtime. Se a tarefa já estiver assim, aparece.
+const DE_TAREFA = Object.fromEntries(["todo", "backlog", "ready", "in_progress", "review", "done", "cancelled"].map(s => [s, SITUACOES[s]]));
+const isoMais = n => { const d = dia(dados.hoje); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };       // AAAA-MM-DD no fuso daqui
+const segunda = () => isoMais(((8 - dia(dados.hoje).getDay()) % 7) || 7);
+const dataCurta = iso => dia(iso).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" }).replace(/\./g, "");
+// O que estava para hoje e já foi concluído hoje: continua na volta do Zen, em verde.
+const feitosDeHoje = () => dados.itens.filter(i => i.tipo === "task" && i.situacao === "done" && i.dia === dados.hoje && i.prazo && i.prazo <= dados.hoje);
+const secaoAberta = new Set();
+
+// Uma gravação por vez: o segundo toque num botão não vira uma segunda mudança.
+let gravandoAcao = false;
+async function gravarAcao(tentar, falhou) {
+  if (gravandoAcao) return false;
+  gravandoAcao = true;
+  try { await tentar(); return true; }
+  catch (e) { recado(`Não foi salvo: ${e.message}`, null, falhou, "Tentar de novo", true); return false; }
+  finally { gravandoAcao = false; }
+}
+async function agir(id, acao, campos, frase) {
+  let recibo;
+  const deNovo = () => agir(id, acao, campos, frase);
+  if (!await gravarAcao(async () => { ({ recibo } = await pedir("/api/acao", { id, acao, ...campos })); }, deNovo)) return false;
+  await atualizar();
+  const desfazer = async () => {
+    if (!await gravarAcao(() => pedir("/api/desfazer", { recibo }))) return;
+    await atualizar(); recado("Desfeito");
+  };
+  recado(frase, null, desfazer);
+  return true;
+}
+const mudar = (id, campos, frase) => agir(id, "mudar", campos, frase);
+const escolher = async (...a) => { if (!await mudar(...a)) mostrar(); };      // não gravou: o campo volta ao que era
+const concluir = it => agir(it.id, "concluir", {}, "Tarefa concluída");
+function registrar(it) {
+  const { this_week: n, times_per_week: v } = it.resumo;
+  return agir(it.id, "registrar", {}, n + 1 >= v ? `Registrado. Meta da semana completa, ${n + 1} de ${v}` : `Registrado, ${n + 1} de ${v} nesta semana`);
+}
+// Botão de ação que grava: troca o rótulo até terminar.
+function aoGravar(fazer) {
+  return async e => {
+    const b = e.currentTarget, antes = [...b.childNodes];
+    if (gravandoAcao) return;
+    const espera = setTimeout(() => b.replaceChildren("Salvando"), 300);
+    try { await fazer(); } finally { clearTimeout(espera); if (b.isConnected) b.replaceChildren(...antes); }
+  };
+}
+const registradoHoje = it => it.resumo?.last === dados.hoje;
+
+function botaoFazer(it) {
+  const habito = it.tipo === "habit", feito = habito ? registradoHoje(it) : it.situacao === "done";
+  const rotulo = feito ? `${it.titulo}: ${habito ? "registrado hoje" : "concluída"}` : `${habito ? "Registrar hoje" : "Concluir"}: ${it.titulo}`;
+  const b = el("button", { class: `fazer ${habito ? "de-habito" : it.grupo ?? ""} ${feito ? "feito" : ""}`, type: "button", "aria-label": rotulo, title: feito ? "Feito" : habito ? "Registrar hoje" : "Concluir",
+    onclick: async e => {
+      if (gravandoAcao) return;
+      if (feito) { recado(habito ? "Já registrado hoje" : "Já concluída"); return; }
+      b.classList.add("feito"); b.closest(".linha")?.classList.add("saindo");
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) await new Promise(r => setTimeout(r, 220));
+      const ordem = [...tela.querySelectorAll(".fazer")].indexOf(b);
+      const certo = await (habito ? registrar(it) : concluir(it));
+      if (certo && !e.detail) tela.querySelectorAll(".fazer")[ordem]?.focus();      // veio do teclado: segue na lista
+      if (!certo) { b.classList.remove("feito"); b.closest(".linha")?.classList.remove("saindo"); }
+    } }, el("i", {}, icone("check")));
+  return b;
+}
+
+const dAdiar = $("#adiar");
+function abrirAdiar(it) {
+  const por = async prazo => { dAdiar.close(); await mudar(it.id, { prazo }, prazo ? `Prazo: ${dataCurta(prazo)}` : "Prazo retirado"); };
+  const op = (t, iso) => el("button", { type: "button", onclick: () => por(iso) }, t, el("span", { class: "meta" }, iso ? dataCurta(iso) : ""));
+  const data = el("input", { type: "date", id: "adiar-data", min: dados.hoje, value: it.prazo >= dados.hoje && it.prazo, onchange: () => data.value && por(data.value) });
+  dAdiar.replaceChildren(el("form", { method: "dialog" }, el("h2", {}, it.titulo), el("div", { class: "opcoes" },
+    it.prazo !== dados.hoje && op("Hoje", dados.hoje), op("Amanhã", isoMais(1)), op("Segunda-feira", segunda()), op("Daqui a duas semanas", isoMais(14)),
+    el("label", { for: "adiar-data" }, "Outra data", data), it.prazo && op("Sem prazo", "")),
+    el("div", { class: "acoes" }, el("button", { type: "button", class: "secundario", onclick: () => dAdiar.close() }, "Cancelar"))));
+  dAdiar.showModal();
+}
+dAdiar.addEventListener("click", e => { if (e.target === dAdiar) dAdiar.close(); });
+
+// O que se faz com cada tipo. A primeira ação é a principal.
+function acoesDe(it) {
+  if (it.tipo === "task" && !ENCERRADAS.includes(it.situacao)) return [["Concluir", () => concluir(it), "check"], [it.prazo ? "Adiar" : "Dar prazo", () => abrirAdiar(it)]];
+  if (it.tipo === "task") return [["Reabrir", () => mudar(it.id, { situacao: "todo" }, "Tarefa reaberta")]];
+  if (it.tipo === "habit" && it.situacao === "active" && !registradoHoje(it)) return [["Registrar hoje", () => registrar(it), "check"]];
+  if (it.tipo === "inbox" && it.grupo) return [["Decidir", () => { atualTriagem = it.id; ir("triagem"); }]];
+  return [];
+}
+
+// ---------------------------------------------------------------- triagem
+let atualTriagem = null, destino = "task", conta = {}, pulados = new Set(), campos = {};
+const DESTINOS = { task: ["Tarefa", "square-check-big", "Criar tarefa", "Virou tarefa"], note: ["Nota", "file-text", "Guardar nota", "Virou nota"],
+  source: ["Fonte", "link", "Guardar fonte", "Virou fonte"], archive: ["Arquivar", "archive", "Arquivar", "Arquivada"] };
+const naCaixa = () => dados.itens.filter(i => i.grupo === "inbox").sort((a, b) => a.criado.localeCompare(b.criado));
+
+function telaTriagem() {
+  const todas = naCaixa(), fila = todas.filter(i => !pulados.has(i.id));
+  const feitas = Object.values(conta).reduce((a, b) => a + b, 0);
+  if (!fila.length) {
+    const nomes = { task: ["tarefa", "tarefas"], note: ["nota", "notas"], source: ["fonte", "fontes"], archive: ["arquivada", "arquivadas"] };
+    const partes = Object.entries(conta).filter(([, n]) => n).map(([k, n]) => plural(n, ...nomes[k]));
+    tela.replaceChildren(topo("Triagem"), el("div", { class: "rolagem" }, el("div", { class: "coluna fim" }, icone("circle-check"),
+      el("p", { class: "grande" }, todas.length ? `${plural(todas.length, "captura ficou", "capturas ficaram")} para depois` : "Caixa de entrada vazia"),
+      el("p", { class: "meta" }, partes.length ? `Você decidiu ${feitas}: ${partes.join(", ")}` : "O que você capturar aparece aqui"))),
+      el("footer", { class: "base" }, el("div", { class: "coluna uma" }, el("button", { class: "primario", type: "button", onclick: () => ir("") }, "Voltar ao início"))));
+    return;
+  }
+  const it = fila.find(i => i.id === atualTriagem) ?? fila[0];
+  if (campos.id !== it.id) { campos = { id: it.id, titulo: it.titulo, prazo: "", area: "" }; destino = /^https?:/.test(it.titulo) ? "source" : "task"; }
+  atualTriagem = it.id;
+  const total = feitas + pulados.size + fila.length, posicao = feitas + pulados.size + 1;
+  const chips = (nome, opcoes, campo) => el("div", { class: "rotulo" }, nome, el("div", { class: "chips", role: "group", "aria-label": nome }, ...opcoes.map(([v, t]) =>
+    el("button", { class: "chip", type: "button", "aria-pressed": String(campos[campo] === v), onclick: () => { campos[campo] = campos[campo] === v ? "" : v; telaTriagem(); } }, t))));
+  const titulo = el("input", { class: "campo", id: "triagem-titulo", maxlength: 200, autocomplete: "off", oninput: () => { campos.titulo = titulo.value; },
+    onkeydown: e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("#triagem-guardar").click(); } } });
+  titulo.value = campos.titulo;
+  const area = el("select", { class: "campo", "aria-label": "Área", onchange: () => { campos.area = area.value; } }, el("option", { value: "" }, "Sem área"), ...areasEmUso().map(a => el("option", { value: a.slug }, a.titulo)));
+  area.value = campos.area;
+  const guardar = async () => {
+    const [, , , frase] = DESTINOS[destino], para = destino, c = { ...campos };
+    if (!c.titulo.trim() && para !== "archive") { titulo.focus(); recado("Dê um título antes de guardar"); return; }
+    if (await agir(it.id, "triar", para === "archive" ? { destino: para }
+      : { destino: para, titulo: c.titulo.trim(), area: c.area, ...(para === "task" && { prazo: c.prazo }) }, frase)) {
+      conta[para] = (conta[para] ?? 0) + 1; mostrar();
+      const elo = $("#recado .elo"); elo?.addEventListener("click", () => { conta[para]--; atualTriagem = it.id; campos = c; destino = para; }, { capture: true });
+      $("#ultimo")?.replaceChildren(...$("#recado").childNodes);   // desfazer fica na linha do andamento, sem cobrir os campos
+    }
+  };
+  const barra = el("i");
+  barra.style.width = `${(posicao - 1) / total * 100}%`;
+  // O título de uma captura longa é só o começo dela: o texto inteiro vem do arquivo.
+  const lugarTexto = el("div", { class: "inteiro" }), n = numeroTela;
+  if (it.titulo.endsWith("…")) pedir(`/api/item?id=${encodeURIComponent(it.id)}`)
+    .then(d => { if (n === numeroTela || lugarTexto.isConnected) lugarTexto.replaceChildren(markdown(d.corpo, (_, r) => r ?? _)); }).catch(() => {});
+  tela.replaceChildren(topo("Triagem"), el("div", { class: "rolagem" }, el("div", { class: "coluna larga triagem" },
+    el("div", { class: "andamento-caixa decidir" }, el("div", { class: "ultimo" }, el("span", { class: "posicao" }, `${posicao} de ${total}`), el("span", { id: "ultimo", class: "ultimo", role: "status" })), el("div", { class: "andamento", "aria-hidden": "true" }, barra)),
+    el("section", { class: "captura", "aria-label": "Captura" }, el("p", { class: "grande" }, it.titulo), lugarTexto, el("p", { class: "meta" }, `Capturada ${quando(it.dia)}`)),
+    el("section", { class: "decidir" },
+      el("div", { class: "rotulo" }, "O que isto é?", el("div", { class: "destinos", role: "group", "aria-label": "Destino" }, ...Object.entries(DESTINOS).map(([k, [t, ic]]) =>
+        el("button", { class: "destino", type: "button", "aria-pressed": String(destino === k), onclick: () => { destino = k; telaTriagem(); } }, icone(ic), t)))),
+      destino !== "archive" && el("label", { class: "rotulo", for: "triagem-titulo" }, "Título", titulo),
+      destino === "task" && chips("Prazo", [[dados.hoje, "Hoje"], [isoMais(1), "Amanhã"], [segunda(), "Segunda"], [isoMais(14), "2 semanas"]], "prazo"),
+      destino !== "archive" && el("label", { class: "rotulo" }, "Área", area),
+      destino === "archive" && el("p", { class: "meta" }, "Sai da caixa de entrada, mas continua na busca")))),
+    el("footer", { class: "base" }, el("div", { class: "coluna larga" },
+      el("button", { class: "secundario", type: "button", onclick: () => { pulados.add(it.id); telaTriagem(); } }, "Pular"),
+      el("button", { class: "primario", id: "triagem-guardar", type: "button", onclick: aoGravar(guardar) }, DESTINOS[destino][2]))));
 }
 
 // ---------------------------------------------------------------- captura
@@ -662,7 +857,8 @@ async function atualizar() {
     // Não refaz a tela embaixo de quem está digitando a busca: só os dados dela.
     if (tela.dataset.tela === "pro" && modo === "pro") dadosDoMapa();
     const digitando = document.activeElement?.id === "busca", cursor = document.activeElement?.selectionStart;
-    if (rota()[0] !== "ajustes" && rota()[0] !== "saude" || !tela.dataset.tela) mostrar();
+    const escrevendo = document.activeElement?.id === "triagem-titulo" && naCaixa().some(i => i.id === atualTriagem);
+    if (rota()[0] !== "ajustes" && !escrevendo || !tela.dataset.tela) mostrar();
     if (digitando && document.activeElement?.id !== "busca") { $("#busca")?.focus(); $("#busca")?.setSelectionRange(cursor, cursor); }
   } catch (e) {
     avisar(e.message);
@@ -680,7 +876,7 @@ addEventListener("keydown", e => {
 
 aplicarTema();
 (async function ciclo() {
-  if (!document.hidden || !dados) await atualizar();
+  if ((!document.hidden || !dados) && !gravandoAcao) await atualizar();
   setTimeout(ciclo, 4000);
 })();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) atualizar(); });

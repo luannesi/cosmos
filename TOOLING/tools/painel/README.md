@@ -16,9 +16,13 @@ A troca fica em Ajustes e não apaga nada.
 
 | Modo | Tela inicial |
 |---|---|
-| Zen | Um assunto no centro e, em volta, um traço por pendência de hoje; a captura |
-| Minimal (padrão) | Busca e tudo o que está em aberto, por urgência; as tarefas, por prazo. Em tela larga, em duas colunas |
+| Zen | Um assunto no centro, para concluir ou adiar, e em volta um traço por pendência de hoje; o que foi concluído fica em verde |
+| Minimal (padrão) | Busca e tudo o que está em aberto, por urgência; as tarefas, por prazo. Lista longa começa com cinco. Em tela larga, em duas colunas |
 | Pro | Busca, filtros por situação, tipo e área, lista, mapa e detalhes, e o Cockpit |
+
+Em todos, o círculo ao lado de uma tarefa a conclui, e o de um hábito marca o dia. Os detalhes de uma
+tarefa deixam trocar situação, prazo, prioridade e área. A Triagem mostra uma captura por vez, que vira
+tarefa, nota ou fonte, ou é arquivada. Toda ação oferece Desfazer.
 
 No mapa, cada área é uma fatia do disco, e quanto mais perto do centro, mais recente o último
 movimento. A cor e a forma dizem a situação, nunca a área: triângulo vermelho é atrasado, losango
@@ -42,11 +46,25 @@ ignorado e campo ausente tem padrão.
 
 ## O que grava
 
-Só a captura, por `cosmos inbox add`. Para editar, use Abrir arquivo ou a CLI.
+Tudo passa pela CLI do cérebro, com o mesmo registro e o mesmo histórico de sempre:
+
+| Na página | Comando |
+|---|---|
+| Capturar | `cosmos inbox add` |
+| Concluir | `cosmos task done` |
+| Trocar prazo, situação, prioridade ou área | `cosmos <tipo> update` |
+| Marcar hábito | `cosmos habit log` |
+| Triagem | `cosmos <tipo> create --source-refs`, e a captura é arquivada |
+| Desfazer | `cosmos undo` |
+
+Edições feitas num editor e ainda não gravadas no Git vão antes, num commit próprio, para que Desfazer
+não as leve junto. Se o item mudou depois da ação, Desfazer recusa. Para mudar o texto, use Abrir
+arquivo ou a CLI.
 
 ## Segurança
 
 Escuta em `127.0.0.1`, recusa `Host` e `Origin` de fora e só abre arquivos que ele mesmo listou.
+A página pede ações pelo nome, nunca um comando, e só desfaz o que este painel fez desde que abriu.
 O texto das notas nunca é interpretado como HTML, e imagens remotas não são carregadas.
 
 ## Desenvolvimento
