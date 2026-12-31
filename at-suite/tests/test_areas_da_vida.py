@@ -132,7 +132,7 @@ def test_arquivar_area(repo, vida):
     assert "saude" not in {a["area"] for a in vida("area", "list", identity=HUMAN).json()}
     assert vida("task", "create", "--title", "x", "--area", "saude", identity=HUMAN).denied
     # O que já estava lá continua editável, e nada foi apagado.
-    vida("task", "update", so, "--field", "status=done", "--area", "saude", identity=HUMAN, expect_ok=True)
+    vida("task", "update", so, "--field", "status=review", "--area", "saude", identity=HUMAN, expect_ok=True)
     vida("area", "unarchive", "saude", identity=HUMAN, expect_ok=True)
     assert tarefas() == {so, duas_areas}
     assert vida("validate", identity=HUMAN).ok

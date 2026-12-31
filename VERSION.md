@@ -2,6 +2,19 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.7.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- As listas mostram só o que está em aberto; as tarefas vêm com prazo, prioridade e projeto, o prazo mais próximo primeiro (`--all` traz tudo)
+- `cosmos task done <TSK-...>` conclui a tarefa e encerra a execução em curso; `/tarefas` passa a usá-lo
+- Situação fora da especificação é recusada, com a lista das opções; a que já estiver gravada vira aviso no `cosmos validate`
+- As decisões da proteção seguem no registro, sem um commit para cada comando
+- O início da conversa recebe o estado das áreas, que vinha sempre vazio, no formato documentado do Claude Code
+- O inbox pendente não conta o que já foi arquivado ou virou outra coisa; tarefa cancelada não conta como aberta no projeto
+- Reservar uma tarefa registra também a execução criada, e o `cosmos validate` deixa de acusá-la
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.6.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

@@ -214,7 +214,7 @@ O binding roda em **Windows, macOS e Linux**, e o mesmo repositório é clonado 
 
 ### 5.1 Sessões sob demanda
 
-Qualquer superfície abre uma sessão Claude Code sobre um `cosmos-<classe>`. O hook `SessionStart` (§9) roda `cosmos context --surface <x>` e injeta bootstrap, `PAUSED`, HND abertos e o Área State. A cada fim de turno o hook `Stop` checkpointa o RUN ativo; ao fim da sessão, o hook `SessionEnd` roda `cosmos session close` (§9). A distinção importa: `Stop` ocorre muitas vezes por sessão e é a garantia de retomada; `SessionEnd` ocorre uma vez e fecha o SES.
+Qualquer superfície abre uma sessão Claude Code sobre um `cosmos-<classe>`. O hook `SessionStart` (§9) roda `cosmos context --surface <x>` e injeta os HND abertos, o Área State das áreas em uso e os trechos não confiáveis, em `hookSpecificOutput.additionalContext`. O bootstrap chega pelo `CLAUDE.md`, que o Claude Code lê sozinho. O texto **MUST** caber em 10.000 caracteres, o limite da plataforma; o que sobra é cortado do fim, com aviso. A cada fim de turno o hook `Stop` checkpointa o RUN ativo; ao fim da sessão, o hook `SessionEnd` roda `cosmos session close` (§9). A distinção importa: `Stop` ocorre muitas vezes por sessão e é a garantia de retomada; `SessionEnd` ocorre uma vez e fecha o SES.
 
 ### 5.1.1 Assistente Pessoal e o inbox — contrato de confiança
 
@@ -354,7 +354,7 @@ A classe é mudada por ação humana quando o hardware mudar; o validador alerta
 | Hook | Script | Função (contrato) |
 |---|---|---|
 | `SessionStart` | `python .claude/hooks/session_start.py` → `cosmos context --surface <superfície>` | Session Protocol início |
-| `PreToolUse` (Write/Edit/Bash) | `python .claude/hooks/guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED ou com itens `local_only`; responde `ask` ao merge de PR, e o Claude Code pede a confirmação à pessoa em qualquer modo de permissão; nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT |
+| `PreToolUse` (Write/Edit/Bash) | `python .claude/hooks/guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED ou com itens `local_only`; responde `ask` ao merge de PR, e o Claude Code pede a confirmação à pessoa em qualquer modo de permissão; nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT, sem um commit por comando (Acervo §17.1) |
 | `PostToolUse` (Bash `cosmos *`) | `cosmos audit append` | EVT para toda escrita via CLI (os trailers são injetados **antes** do commit por `cosmos commit`; `git commit` direto não é permitido a agentes) |
 | `Stop` | `cosmos run checkpoint` | checkpoint do RUN ativo ao fim de cada turno |
 | `SessionEnd` | `cosmos session close` | Session Protocol encerramento; HND se houver trabalho aberto |

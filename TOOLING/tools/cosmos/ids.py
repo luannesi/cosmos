@@ -42,6 +42,29 @@ BLOCKED_REASONS = {
     "dependency_failed", "entity_conflict", "quota_exceeded", "manual",
 }
 
+# §7.7 — situações que cada tipo aceita; a primeira é a de quem acaba de nascer.
+# O que não está aqui (área, sessão, execução, automação) é o runtime que grava.
+SITUACOES = {
+    "project": ("active", "idea", "planned", "blocked", "paused", "completed", "cancelled",
+                "archived"),
+    "milestone": ("planned", "active", "done", "cancelled"),
+    "task": ("todo", "backlog", "ready", "in_progress", "blocked", "review", "done", "cancelled"),
+    "dependency": ("active", "resolved", "cancelled"),
+    "risk": ("open", "mitigating", "closed", "materialized"),
+    "deliverable": ("planned", "in_progress", "delivered", "accepted", "rejected"),
+    "decision": ("proposed", "analyzed", "approved", "decided", "rejected", "superseded",
+                 "verified"),
+    "approval": ("pending", "approved", "rejected", "expired"),
+    "handoff": ("open", "accepted", "closed"),
+    "inbox": ("raw", "candidate", "verified", "consolidated", "canonical", "archived"),
+    "note": ("active", "archived"), "source": ("active", "archived"),
+    "document": ("active", "archived"), "person": ("active", "archived"),
+    "habit": ("active", "paused", "archived"),
+}
+
+# O que saiu das pendências: as listas não mostram, os estados não contam.
+ENCERRADAS = frozenset({"done", "completed", "cancelled", "archived"})
+
 # §6 — vocabulário fechado de autoridade da fonte
 AUTHORITY = {
     "canonical", "active", "historical", "superseded", "draft",

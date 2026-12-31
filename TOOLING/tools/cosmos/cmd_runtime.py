@@ -331,6 +331,7 @@ def cmd_task_claim(repo: Path, ident: Identidade, args) -> None:
     fm["blocked_reason"] = ""
     yamlio.escrever(path, fm, corpo)
 
+    evt(repo, ident, action="run.create", entity_id=run["id"], risk_class="A1")
     evt(repo, ident, action="task.claim", entity_id=args.id, risk_class="A1")
     _comitar(repo, ident, f"claim {args.id} → {run['id']}")
 
@@ -959,11 +960,11 @@ def cmd_guard(repo: Path, ident: Identidade, args) -> None:
             motivo = (f"`{args.resource}` é protected path (Acervo §4.1): governa o "
                       f"comportamento de agentes futuros; ator `{ator}` não escreve aqui")
 
-    evt(repo, ident, action="guard.deny" if negado else "guard.ask" if pergunta else "guard.allow",
+    # Vai no próximo commit: um por comando encheria o histórico de ruído (§17.1).
+    evt(repo, ident, adiado=True, action="guard.deny" if negado else "guard.ask" if pergunta else "guard.allow",
         risk_class="A1", level="warning" if negado or pergunta else "info",
         # o motivo cita pedaços da linha, que são da pessoa: ao ledger vai só o nome (§17.5)
         summary=(guarda.resumo(argv) if argv else motivo)[:150])
-    _comitar(repo, ident, "registra decisão do guard")
 
     if negado:
         raise ErroCosmos(motivo, "policy")

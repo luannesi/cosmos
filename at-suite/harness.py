@@ -146,11 +146,10 @@ def frontmatter(path: Path) -> dict:
 
 
 def events(repo: Path) -> list[dict]:
-    """Linhas do ledger append-only (Acervo §17.1)."""
-    ledger = repo / "audit" / "events.jsonl"
-    if not ledger.exists():
-        return []
-    return [json.loads(l) for l in ledger.read_text(encoding="utf-8").splitlines() if l.strip()]
+    """Eventos do ledger append-only, inclusive os que esperam o próximo commit (Acervo §17.1)."""
+    arquivos = (repo / "audit" / "events.jsonl", repo / ".git" / "cosmos-eventos.jsonl")
+    return [json.loads(l) for p in arquivos if p.exists()
+            for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
 def git(repo: Path, *args: str, identity: Identity | None = None) -> Result:

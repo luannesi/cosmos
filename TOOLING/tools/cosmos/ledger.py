@@ -20,7 +20,30 @@ def caminho(repo: Path) -> Path:
     return repo / "audit" / "events.jsonl"
 
 
-def append(repo: Path, *, actor: str, surface: str, action: str,
+def _espera(repo: Path) -> Path | None:
+    """Eventos adiados ficam dentro do `.git`: a pasta de trabalho continua limpa."""
+    interno = repo / ".git"
+    if interno.is_file():           # `git worktree`: o `.git` é um ponteiro
+        interno = repo / interno.read_text(encoding="utf-8").partition("gitdir:")[2].strip()
+    return interno / "cosmos-eventos.jsonl" if interno.is_dir() else None
+
+
+def recolher(repo: Path) -> None:
+    """Passa os eventos adiados para o ledger; quem chama faz o commit em seguida."""
+    p = _espera(repo)
+    if not p or not p.exists():
+        return
+    meu = p.with_name(f"cosmos-eventos-{secrets.token_hex(4)}.jsonl")
+    try:
+        p.rename(meu)               # outro processo pode estar acrescentando
+    except OSError:
+        return                      # em uso (Windows): fica para o próximo commit
+    with caminho(repo).open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(meu.read_text(encoding="utf-8"))
+    meu.unlink()
+
+
+def append(repo: Path, *, actor: str, surface: str, action: str, adiado: bool = False,
            risk_class: str = "A1", entity_id: str = "", level: str = "info",
            approval_id: str = "", policy: str = "", summary: str = "") -> dict:
     limite = 200
@@ -47,7 +70,9 @@ def append(repo: Path, *, actor: str, surface: str, action: str,
     if summary:
         evt["summary"] = summary[:limite]
 
-    p = caminho(repo)
+    if not adiado:
+        recolher(repo)              # mantém no arquivo a ordem em que aconteceu
+    p = (_espera(repo) if adiado else None) or caminho(repo)
     p.parent.mkdir(parents=True, exist_ok=True)
     with p.open("a", encoding="utf-8", newline="\n") as fh:
         fh.write(json.dumps(evt, ensure_ascii=False, sort_keys=True) + "\n")
@@ -55,11 +80,10 @@ def append(repo: Path, *, actor: str, surface: str, action: str,
 
 
 def ler(repo: Path, ordenado: bool = False) -> list[dict]:
-    p = caminho(repo)
-    if not p.exists():
-        return []
     linhas = []
-    for l in p.read_text(encoding="utf-8").splitlines():
+    textos = [p.read_text(encoding="utf-8") for p in (caminho(repo), _espera(repo))
+              if p and p.exists()]
+    for l in "\n".join(textos).splitlines():
         if l.strip():
             try:
                 linhas.append(json.loads(l))
