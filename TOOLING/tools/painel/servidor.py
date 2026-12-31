@@ -34,7 +34,7 @@ ARQUIVOS = {
     "/": ("pagina-principal.html", "text/html"),
     "/estilo-painel.css": ("estilo-painel.css", "text/css"),
     "/app-painel.js": ("app-painel.js", "text/javascript"),
-    "/mapa-territorios.js": ("mapa-territorios.js", "text/javascript"),
+    "/mapa-disco.js": ("mapa-disco.js", "text/javascript"),
     "/texto-markdown.js": ("texto-markdown.js", "text/javascript"),
     "/icone-painel.svg": ("icone-painel.svg", "image/svg+xml"),
 }

@@ -2,6 +2,18 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.6.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- Painel redesenhado nos três modos, no computador e no celular
+- Zen mostra uma pendência por vez, com a volta de hoje ao redor
+- Minimal separa os assuntos em cartões, em duas colunas na tela larga
+- O mapa virou um disco: fatia é a área, centro é o mais recente, cor e forma são a situação
+- A tela Saúde do cérebro virou o Cockpit, com números do dia, hábitos e radar das áreas
+- Filtro Para hoje, e botão para limpar a busca e os filtros quando nada aparece
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.5.1
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

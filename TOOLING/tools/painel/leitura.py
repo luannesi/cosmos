@@ -184,7 +184,7 @@ class Leitor:
         for eid, it in itens.items():
             fm, corpo = crus[eid]["fm"], crus[eid]["corpo"]
             it["areas"] = mapa.de(fm)
-            # O território é o da primeira área em uso; sem nenhuma, o da principal.
+            # No mapa, a fatia é a da primeira área em uso; sem nenhuma, o da principal.
             em_uso = [a for a in it["areas"] if not mapa.arquivada(a)]
             it["area"] = next(iter(em_uso or it["areas"]), "")
             it["arquivado"] = it["arquivado"] or mapa.dorme(fm) or it["situacao"] == "archived"

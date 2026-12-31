@@ -16,19 +16,26 @@ A troca fica em Ajustes e não apaga nada.
 
 | Modo | Tela inicial |
 |---|---|
-| Zen | O próximo assunto e a captura |
-| Minimal (padrão) | Busca e tudo o que está em aberto, por urgência; as tarefas, por prazo |
-| Pro | Busca, filtros por área, tipo e situação, lista por dia, mapa e detalhes |
+| Zen | Um assunto no centro e, em volta, um traço por pendência de hoje; a captura |
+| Minimal (padrão) | Busca e tudo o que está em aberto, por urgência; as tarefas, por prazo. Em tela larga, em duas colunas |
+| Pro | Busca, filtros por situação, tipo e área, lista, mapa e detalhes, e o Cockpit |
 
-No mapa, cada área é um território e os itens dela ficam dentro. A área se lê pela posição e pelo
-nome, não por cor. Atalhos: `/` busca, `c` captura, `m` mapa, `Esc` volta.
+No mapa, cada área é uma fatia do disco, e quanto mais perto do centro, mais recente o último
+movimento. A cor e a forma dizem a situação, nunca a área: triângulo vermelho é atrasado, losango
+âmbar é para hoje, azul é em aberto. No celular, com o disco inteiro na tela, o toque escolhe a
+área; depois de aproximar, escolhe o item.
+
+O Cockpit junta os números do dia, a saúde do cérebro, os hábitos da semana, as áreas da vida e o
+sistema. Abre pelo ícone do Pro ou por Ajustes.
+
+Atalhos: `/` busca, `c` captura, `m` mapa, `Esc` volta.
 
 ## O que lê
 
 - As entidades (`.md` com ID) e `areas/*/state.md`. De `runtime/`, só aprovações e automações.
 - Item sem área herda a do projeto. Item do inbox citado em `source_refs` conta como processado.
 - Ligações vêm de `[[ID]]` e de IDs no texto, de `relations`, `source_refs`, `project` e `parent_task`.
-- Arquivo com cabeçalho quebrado aparece em Saúde do cérebro, em vez de sumir.
+- Arquivo com cabeçalho quebrado aparece em Saúde do cérebro, no Cockpit, em vez de sumir.
 
 Nada é guardado em disco, então o painel não tem dados próprios para migrar. Campo desconhecido é
 ignorado e campo ausente tem padrão.

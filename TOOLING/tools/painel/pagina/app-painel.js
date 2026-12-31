@@ -1,4 +1,4 @@
-import { Mapa } from "/mapa-territorios.js";
+import { Mapa, URGENTE } from "/mapa-disco.js";
 import { markdown } from "/texto-markdown.js";
 
 const $ = s => document.querySelector(s);
@@ -27,7 +27,7 @@ const ELOS = { cita: "Cita", projeto: "Faz parte de", fonte: "Tem como fonte", s
 const MODOS = {
   zen: ["Zen", "Só o próximo assunto e a captura"],
   minimal: ["Minimal", "O que está em aberto, em uma lista"],
-  pro: ["Pro", "Tudo: filtros, mapa, detalhes e saúde do cérebro"],
+  pro: ["Pro", "Tudo: filtros, mapa, detalhes e cockpit"],
 };
 const TEMAS = { sistema: "Igual ao computador", light: "Claro", dark: "Escuro" };
 
@@ -66,6 +66,19 @@ function icone(nome, classe = "") {
   u.setAttribute("href", `#i-${nome}`); s.append(u);
   return s;
 }
+function desenho(tag, props = {}, ...filhos) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(props)) k.startsWith("on") ? e.addEventListener(k.slice(2), v) : e.setAttribute(k, v);
+  e.append(...filhos);
+  return e;
+}
+// A mesma forma e a mesma cor do item no mapa: a situação nunca depende só da cor.
+function marca(it) {
+  const nome = it.grupo === "atrasado" ? "atrasado" : URGENTE.includes(it.grupo) ? "hoje"
+    : it.tipo === "project" ? "projeto" : it.tipo === "person" ? "pessoa" : it.grupo ? "aberto" : "quieto";
+  return simbolo(nome, it.grupo ? "aberta" : "");
+}
+const simbolo = (nome, classe = "") => icone(`marca-${nome}`, `marca ${nome} ${classe}`);
 const botaoIcone = (nome, rotulo, onclick) =>
   el("button", { class: "redondo", type: "button", "aria-label": rotulo, title: rotulo, onclick }, icone(nome));
 
@@ -89,6 +102,13 @@ function quando(iso) {
   if (d === 0) return "hoje";
   if (Math.abs(d) < 30) return new Intl.RelativeTimeFormat("pt-BR", { numeric: "auto" }).format(d, "day");
   return dia(iso).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" });
+}
+function etiquetaPrazo(it) {
+  if (!it.prazo || !it.grupo) return null;
+  const d = distancia(it.prazo);
+  const curto = d < 30 ? quando(it.prazo) : dia(it.prazo).toLocaleDateString("pt-BR", { day: "numeric", month: "short", ...(d > 300 && { year: "numeric" }) });
+  return el("span", { class: `etiqueta ${d < 0 ? "atrasado" : d === 0 ? "hoje" : ""}`, title: d < 0 ? "Prazo vencido" : "Prazo" },
+    el("span", { class: "so-leitor" }, d < 0 ? "Venceu " : "Vence "), curto);
 }
 function rotuloDia(iso) {
   if (!iso) return "Sem data";
@@ -141,7 +161,7 @@ function mostrar(mudouTela = false) {
   if (inicioPro && tela.dataset.tela === "pro") { atualizarPro(noPainel ? arg : null, mudouTela); return; }
   mapa?.destruir(); mapa = null;
   tela.dataset.tela = inicioPro ? "pro" : nome || modo;
-  if (modo !== "pro" && nome !== "mapa") Object.assign(filtro, { area: null, tipo: "", situacao: "tudo" });
+  if (modo !== "pro" && nome !== "mapa" && nome !== "item") semFiltros();
 
   if (inicioPro) { telaPro(); atualizarPro(noPainel ? arg : null, false); }
   else if (nome === "item") telaItem(arg, rolagem);
@@ -157,14 +177,17 @@ function mostrar(mudouTela = false) {
 
 // ----------------------------------------------------------- lista e busca
 
+const semFiltros = () => Object.assign(filtro, { area: null, tipo: "", situacao: "tudo" });
 const porOrdem = (a, b) => a.ordem - b.ordem || (a.prazo || "9") .localeCompare(b.prazo || "9") || b.atualizado.localeCompare(a.atualizado);
 const abertos = () => dados.itens.filter(i => i.grupo);
+const paraHoje = () => URGENTE.flatMap(g => dados.itens.filter(i => i.grupo === g).sort(porOrdem));
 
 function passa(it) {
   return (achados ? achados.has(it.id) : it.no_mapa || !!it.grupo)      // automações só pela busca
     && (filtro.area === null || (filtro.area ? it.areas.includes(filtro.area) : !it.area))
     && (!filtro.tipo || it.tipo === filtro.tipo)
-    && (filtro.situacao === "tudo" || (filtro.situacao === "aberto" ? !!it.grupo : it.parado));
+    && (filtro.situacao === "tudo" || (filtro.situacao === "hoje" ? URGENTE.includes(it.grupo)
+      : filtro.situacao === "aberto" ? !!it.grupo : it.parado));
 }
 
 function linha(it, escolhido) {
@@ -172,12 +195,12 @@ function linha(it, escolhido) {
   if (it.situacao === "blocked") partes.push("Bloqueada");
   if (it.arquivado) partes.push("Arquivado");
   if (it.local) partes.push("Só neste computador");
-  const meta = el("span", { class: "meta" }, partes.filter(Boolean).join(" · "));
-  if (it.prazo && it.grupo) meta.append(" · ", el("span", { class: it.grupo === "atrasado" && "atrasado" }, `vence ${quando(it.prazo)}`.replace(/^vence (há|ontem|anteontem)/, "venceu $1")));
   const trecho = achados?.get(it.id);
   return el("button", { class: "linha", type: "button", "data-id": it.id, "aria-current": escolhido === it.id && "true",
     onclick: () => ir(`item/${it.id}`) },
-    el("span", { class: "titulo" }, it.titulo), meta, trecho && el("span", { class: "meta titulo" }, trecho));
+    marca(it), el("span", { class: "texto" }, el("span", { class: "titulo" }, it.titulo),
+      el("span", { class: "meta" }, partes.filter(Boolean).join(" · ")), trecho && el("span", { class: "meta titulo" }, trecho)),
+    etiquetaPrazo(it));
 }
 
 function secoes(pares, escolhido) {
@@ -187,16 +210,21 @@ function secoes(pares, escolhido) {
   for (const [titulo, itens] of pares) {
     total += itens.length;
     if (!itens.length || falta <= 0) continue;
-    saida.push(el("h2", { class: "secao" }, titulo, el("span", {}, String(itens.length))),
-      ...itens.slice(0, falta).map(i => linha(i, escolhido)));
+    saida.push(el("section", { class: "grupo" }, el("h2", { class: "secao" }, titulo, el("span", {}, String(itens.length))),
+      ...itens.slice(0, falta).map(i => linha(i, escolhido))));
     falta -= itens.length;
   }
   if (falta < 0) saida.push(el("p", { class: "vazio" }, `Mostrando 400 de ${total}. Use a busca ou os filtros para chegar ao resto`));
   return saida;
 }
 
+const nadaAqui = texto => el("div", { class: "vazio" }, el("p", {}, texto),
+  el("button", { class: "secundario", type: "button", onclick: () => {
+    semFiltros(); limparBusca(); mostrar(); $("#busca")?.focus();
+  } }, filtro.q ? "Limpar busca e filtros" : "Limpar filtros"));
+
 function resultados(itens, escolhido) {
-  if (!itens.length) return [el("p", { class: "vazio" }, `Nada com “${filtro.q}”. A busca olha títulos e conteúdo; tente outra palavra`)];
+  if (!itens.length) return [nadaAqui(`Nada com “${filtro.q}”. A busca olha títulos e conteúdo; tente outra palavra`)];
   const ordem = [...achados.keys()];
   return secoes([["Encontrados", itens.sort((a, b) => ordem.indexOf(a.id) - ordem.indexOf(b.id))]], escolhido);
 }
@@ -239,21 +267,46 @@ const cerebroVazio = () => el("p", { class: "vazio" }, dados.itens.length
 
 // ------------------------------------------------------------------ telas
 
+// Zen: a volta tem um traço por pendência de hoje, e o do centro é o mais grosso.
+// Sem pendência, a volta fica inteira e quieta, com o próximo assunto no meio.
+let focoZen = null;
+function volta(fila, atual) {
+  const R = 220, ponto = a => `${(240 + R * Math.cos(a)).toFixed(1)} ${(240 + R * Math.sin(a)).toFixed(1)}`;
+  const s = desenho("svg", { viewBox: "0 0 480 480", class: "volta", role: "group", "aria-label": "Pendências de hoje" });
+  if (fila.length < 2) {
+    s.append(desenho("circle", { cx: 240, cy: 240, r: R, class: `traco ${fila[0]?.grupo ?? "quieto"} ${fila.length ? "atual" : ""}` }));
+    s.setAttribute("aria-hidden", "true");
+    return s;
+  }
+  const passo = Math.PI * 2 / fila.length, meio = passo / 2 - Math.min(0.07, passo * 0.22);
+  fila.forEach((it, k) => {
+    const a = -Math.PI / 2 + k * passo, d = `M${ponto(a - meio)}A${R} ${R} 0 0 1 ${ponto(a + meio)}`;
+    const focar = () => { focoZen = it.id; telaZen(); tela.querySelector(`[data-k="${k}"]`).focus(); };
+    s.append(desenho("g", { role: "button", tabindex: 0, "data-k": k, "aria-label": it.titulo, "aria-pressed": it === atual, onclick: focar,
+      onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); focar(); } } },
+      desenho("title", {}, it.titulo), desenho("path", { d, class: "toque" }),
+      desenho("path", { d, class: `traco ${it.grupo} ${it === atual ? "atual" : ""}` })));
+  });
+  return s;
+}
+
 function telaZen() {
-  const ab = abertos();
+  const ab = abertos(), hoje = paraHoje();
   const grupo = GRUPOS.find(([g]) => ab.some(i => i.grupo === g));
+  const it = hoje.find(i => i.id === focoZen) ?? hoje[0] ?? ab.filter(i => i.grupo === grupo?.[0]).sort(porOrdem)[0];
   let foco;
-  if (!grupo) foco = el("div", { class: "foco" }, el("p", { class: "grande" }, "Nada em aberto"), el("p", { class: "meta" }, "O que você capturar aparece aqui"));
+  if (!it) foco = el("div", { class: "foco" }, icone("circle-check"), el("p", { class: "grande" }, "Nada em aberto"), el("p", { class: "meta" }, "O que você capturar aparece aqui"));
   else {
-    const it = ab.filter(i => i.grupo === grupo[0]).sort(porOrdem)[0];
-    const motivo = grupo[0] === "atrasado" ? `Venceu ${quando(it.prazo)}` : { inbox: "Na caixa de entrada", tarefa: "Próxima tarefa", decisao: "Decisão em aberto", rascunho: "Nota em rascunho" }[grupo[0]] ?? grupo[1];
+    const motivo = { inbox: "Na caixa de entrada", tarefa: "Próxima tarefa", decisao: "Decisão em aberto", rascunho: "Nota em rascunho" }[it.grupo]
+      ?? GRUPOS.find(([g]) => g === it.grupo)[1];
     foco = el("button", { class: "foco", type: "button", onclick: () => ir(`item/${it.id}`) },
-      el("span", { class: `meta ${grupo[0] === "atrasado" ? "atrasado" : ""}` }, motivo),
-      el("span", { class: "grande" }, it.titulo), it.area && el("span", { class: "meta" }, nomeAreas(it)));
+      el("span", { class: `etiqueta ${it.grupo}` }, it.grupo === "atrasado" ? `Venceu ${quando(it.prazo)}` : motivo),
+      el("span", { class: "grande" }, it.titulo),
+      el("span", { class: "meta" }, [nomeAreas(it), hoje.length > 1 && `${hoje.indexOf(it) + 1} de ${hoje.length} para hoje`].filter(Boolean).join(" · ")));
   }
   tela.replaceChildren(
     el("header", { class: "topo" }, el("h1", { "aria-label": "Cosmos" }), botaoIcone("settings", "Ajustes", () => ir("ajustes"))),
-    el("div", { class: "zen" }, foco),
+    el("div", { class: "zen" }, el("div", { class: "palco" }, volta(hoje, it), foco)),
     el("footer", { class: "base-zen" }, el("div", { class: "coluna" },
       el("button", { class: "discreto", type: "button", onclick: () => ir("lista") }, ab.length ? `Ver tudo em aberto (${ab.length})` : "Buscar no cérebro"),
       el("button", { class: "primario", type: "button", onclick: abrirCaptura }, "Capturar"))));
@@ -272,37 +325,46 @@ function secoesAbertas(ab) {
 }
 
 function telaMinimal() {
-  const lista = el("div", { class: "coluna" });
+  const lista = el("div");
   const preencher = () => {
     const ab = abertos().sort(porOrdem);
+    // Em tela larga, o que pede atenção agora fica à esquerda e o resto à direita.
+    const lados = [i => URGENTE.includes(i.grupo) || i.grupo === "habito", i => !URGENTE.includes(i.grupo) && i.grupo !== "habito"]
+      .map(f => ab.filter(f)).filter(l => l.length);
+    lista.className = !achados && lados.length > 1 ? "lados" : "coluna";
     lista.replaceChildren(...(achados ? resultados(dados.itens.filter(passa))
-      : ab.length ? secoes(secoesAbertas(ab)) : [cerebroVazio()]));
+      : ab.length ? lados.map(l => el("div", {}, ...secoes(secoesAbertas(l)))) : [cerebroVazio()]));
   };
   const cabeca = rota()[0] === "lista" && modo === "zen" ? topo("Em aberto")
     : el("header", { class: "topo" }, el("h1", {}, "Cosmos"), botaoIcone("settings", "Ajustes", () => ir("ajustes")));
-  tela.replaceChildren(cabeca, el("div", { class: "rolagem" }, el("div", { class: "coluna" }, campoBusca(preencher)), lista), base());
+  tela.replaceChildren(cabeca, el("div", { class: "rolagem abertas" }, el("div", { class: "coluna" }, campoBusca(preencher)), lista), base());
   preencher();
 }
 
 function filtros(aoMudar) {
   const caixa = el("div", { class: "filtros" });
   const chips = el("div", { class: "chips", role: "group", "aria-label": "Filtros" });
-  const chip = (texto, ativo, acao) => el("button", { class: "chip", type: "button", "aria-pressed": String(ativo),
-    onclick: () => { acao(); montar(); aoMudar(); } }, texto);
+  const seletor = (nome, campo, vazio, opcoes) => {
+    const s = el("select", { class: `chip ${filtro[campo] ? "ativo" : ""}`, "aria-label": nome, onchange: () => {
+      filtro[campo] = s.value === "*" ? "" : s.value || vazio; montar(); aoMudar();
+    } }, ...opcoes.map(([v, t]) => el("option", { value: v }, t)));
+    s.value = filtro[campo] === "" && vazio === null ? "*" : filtro[campo] ?? "";
+    if (s.value === "*") s.classList.add("ativo");
+    return s;
+  };
   const montar = () => {
-    const x = chips.scrollLeft;
-    const tipos = [...new Set(dados.itens.filter(i => i.no_mapa).map(i => i.tipo))].sort((a, b) => (TIPOS[a] ?? a).localeCompare(TIPOS[b] ?? b));
-    const seletor = el("select", { class: "chip", "aria-label": "Tipo", onchange: () => { filtro.tipo = seletor.value; aoMudar(); } },
-      el("option", { value: "" }, "Todos os tipos"), ...tipos.map(t => el("option", { value: t }, TIPOS[t] ?? t)));
-    seletor.value = filtro.tipo;
+    const foco = [...chips.children].indexOf(document.activeElement);
+    const tipos = [...new Set(dados.itens.filter(i => i.no_mapa).map(i => i.tipo))]
+      .map(t => [t, TIPOS[t] ?? t]).sort((a, b) => a[1].localeCompare(b[1]));
     const semArea = dados.itens.some(i => i.no_mapa && !i.area);
     chips.replaceChildren(
-      ...[["tudo", "Tudo"], ["aberto", "Em aberto"], ["parado", `Parado há ${dados.dias_parado} dias`]]
-        .map(([v, t]) => chip(t, filtro.situacao === v, () => { filtro.situacao = v; })),
-      seletor, el("span", { class: "divisa" }),
-      ...areasEmUso().map(a => chip(a.titulo, filtro.area === a.slug, () => { filtro.area = filtro.area === a.slug ? null : a.slug; })),
-      ...(semArea && areasEmUso().length ? [chip("Sem área", filtro.area === "", () => { filtro.area = filtro.area === "" ? null : ""; })] : []));
-    chips.scrollLeft = x;
+      ...[["tudo", "Tudo"], ["hoje", "Para hoje"], ["aberto", "Em aberto"], ["parado", "Parados", `Sem mudança há mais de ${dados.dias_parado} dias`]]
+        .map(([v, t, title]) => el("button", { class: "chip", type: "button", title, "aria-pressed": String(filtro.situacao === v),
+          onclick: () => { filtro.situacao = v; montar(); aoMudar(); } }, t)),
+      seletor("Tipo", "tipo", "", [["", "Todos os tipos"], ...tipos]),
+      ...(areasEmUso().length ? [seletor("Área", "area", null, [["", "Todas as áreas"],
+        ...areasEmUso().map(a => [a.slug, a.titulo]), ...(semArea ? [["*", "Sem área"]] : [])])] : []));
+    if (foco >= 0) chips.children[foco]?.focus();
   };
   montar();
   caixa.append(campoBusca(aoMudar), chips);
@@ -310,18 +372,35 @@ function filtros(aoMudar) {
   return caixa;
 }
 
+function dadosDoMapa() {
+  mapa.dados(dados.itens.filter(i => i.no_mapa), dados.ligacoes,
+    dados.areas.filter(a => !a.arquivada || dados.itens.some(i => i.area === a.slug)), dados.hoje, paraHoje().length);
+}
 function caixaMapa(aoMudar) {
-  const caixa = el("div", { class: "mapa" },
-    el("p", { class: "legenda" }, `Destacado: em aberto. Apagado: parado há ${dados.dias_parado} dias ou arquivado. Maior: mais ligado`),
-    el("div", { class: "controles" }, botaoIcone("plus", "Aproximar", () => mapa.zoom(1.4)),
-      botaoIcone("minus", "Afastar", () => mapa.zoom(1 / 1.4)), botaoIcone("maximize", "Mostrar tudo", () => mapa.enquadrar())));
-  mapa = new Mapa(caixa, {
+  const disco = el("div", { class: "disco" });
+  const legenda = [["atrasado", "Atrasado"], ["hoje", "Para hoje"], ["aberto", "Em aberto"], ["quieto", "Sem pendência"], ["projeto", "Projeto"], ["pessoa", "Pessoa"]];
+  const caixa = el("div", { class: "mapa" }, disco, el("div", { class: "pe" },
+    el("ul", { class: "legenda" }, ...legenda.map(([m, t]) => el("li", {}, simbolo(m), t)), el("li", {}, "Centro: mais recente")),
+    el("div", { class: "controles" }, botaoIcone("minus", "Afastar", () => mapa.zoom(1 / 1.4)),
+      botaoIcone("plus", "Aproximar", () => mapa.zoom(1.4)), botaoIcone("maximize", "Mostrar tudo", () => mapa.enquadrar()))));
+  mapa = new Mapa(disco, {
     aoEscolher: id => ir(`item/${id}`),
     aoFiltrarArea: slug => { filtro.area = filtro.area === slug ? null : slug; aoMudar(); },
+    aoCentro: () => { filtro.situacao = filtro.situacao === "hoje" ? "tudo" : "hoje"; aoMudar(); },
   });
-  mapa.dados(dados.itens.filter(i => i.no_mapa), dados.ligacoes,
-    dados.areas.filter(a => !a.arquivada || dados.itens.some(i => i.area === a.slug)));
+  dadosDoMapa();
   return caixa;
+}
+
+// O que pede atenção primeiro; o resto, por dia.
+function porDia(itens, id) {
+  if (filtro.situacao === "aberto" || filtro.situacao === "hoje") return secoes(secoesAbertas(itens.sort(porOrdem)), id);
+  const dias = new Map(URGENTE.map(g => [GRUPOS.find(([x]) => x === g)[1], itens.filter(i => i.grupo === g).sort(porOrdem)]));
+  for (const it of itens.filter(i => !URGENTE.includes(i.grupo)).sort((a, b) => b.atualizado.localeCompare(a.atualizado))) {
+    const r = rotuloDia(it.dia);
+    dias.has(r) ? dias.get(r).push(it) : dias.set(r, [it]);
+  }
+  return secoes([...dias], id);
 }
 
 let pro = null;
@@ -332,7 +411,7 @@ function telaPro() {
   pro.rolagem = el("div", { class: "rolagem" }, pro.lista);
   pro.corpo = el("div", { class: "pro" }, pro.rolagem, caixaMapa(mudou), pro.painel);
   tela.replaceChildren(
-    el("header", { class: "topo" }, el("h1", {}, "Cosmos"), botaoIcone("activity", "Saúde do cérebro", () => ir("saude")),
+    el("header", { class: "topo" }, el("h1", {}, "Cosmos"), botaoIcone("activity", "Cockpit", () => ir("saude")),
       botaoIcone("settings", "Ajustes", () => ir("ajustes"))),
     f, pro.corpo, base());
 }
@@ -343,19 +422,12 @@ function atualizarPro(id, focar) {
   let conteudo;
   if (achados) conteudo = resultados(itens, id);
   else if (!dados.itens.length) conteudo = [cerebroVazio()];
-  else if (!itens.length) conteudo = [el("p", { class: "vazio" }, "Nenhum item com estes filtros")];
-  else {
-    const dias = new Map();
-    for (const it of itens.sort((a, b) => b.atualizado.localeCompare(a.atualizado))) {
-      const r = rotuloDia(it.dia);
-      dias.has(r) ? dias.get(r).push(it) : dias.set(r, [it]);
-    }
-    conteudo = secoes([...dias], id);
-  }
+  else if (!itens.length) conteudo = [nadaAqui("Nenhum item com estes filtros")];
+  else conteudo = porDia(itens, id);
   const onde = pro.rolagem.scrollTop;
   pro.lista.replaceChildren(...conteudo);
   pro.rolagem.scrollTop = onde;
-  mapa.mostrar({ passa, escolhido: id });
+  mapa.mostrar({ passa, escolhido: id, area: filtro.area });
   pro.corpo.classList.toggle("com-item", !!id);
   pro.painel.hidden = !id;
   if (pro.item !== id) { pro.item = id; pro.painel.scrollTop = 0; }
@@ -364,11 +436,25 @@ function atualizarPro(id, focar) {
 }
 
 function telaMapa() {
-  const mudou = () => { f.refazer(); mapa.mostrar({ passa, escolhido: null }); };
-  const f = filtros(mudou);
-  const temMapa = dados.itens.some(i => i.no_mapa);
-  tela.replaceChildren(topo("Mapa"), f, temMapa ? caixaMapa(mudou) : cerebroVazio());
-  if (temMapa) mapa.mostrar({ passa, escolhido: null });
+  if (!dados.itens.some(i => i.no_mapa)) { tela.replaceChildren(topo("Mapa"), cerebroVazio()); return; }
+  const lista = el("div", { class: "ao-lado" });
+  const mudou = () => {
+    f?.refazer();
+    const filtrado = achados || filtro.area !== null || filtro.tipo || filtro.situacao !== "tudo";
+    const itens = dados.itens.filter(passa), hoje = paraHoje();
+    const nome = filtro.area ? nomeArea(filtro.area) : filtro.area === "" && "Sem área";
+    lista.replaceChildren(
+      ...(nome ? [el("div", { class: "escolhida" }, el("h2", {}, nome),
+        botaoIcone("x", "Voltar a todas as áreas", () => { filtro.area = null; mudou(); }))] : []),
+      ...(achados ? resultados(itens) : !filtrado ? hoje.length ? secoes([["Para hoje", hoje]])
+        : [el("p", { class: "vazio" }, "Nada para hoje. Escolha uma área no mapa para ver os itens dela")]
+        : itens.length ? porDia(itens) : [nadaAqui("Nenhum item com estes filtros")]));
+    mapa.mostrar({ passa, escolhido: null, area: filtro.area });
+  };
+  const f = modo === "pro" && filtros(mudou);
+  if (!f) { filtro.q = ""; achados = null; }
+  tela.replaceChildren(...[topo("Mapa"), f, el("div", { class: "rolagem tela-mapa" }, caixaMapa(mudou), lista)].filter(Boolean));
+  mudou();
 }
 
 function telaItem(id, rolagem) {
@@ -390,7 +476,7 @@ async function carregarItem(id, lugar, fechar, focar) {
     : el("span", { class: "meta" }, `${rotulo || alvo} (não encontrado)`);
   const ficha = [
     ["Situação", (SITUACOES[it.situacao] ?? it.situacao) + (it.motivo_bloqueio ? `: ${it.motivo_bloqueio}` : "")],
-    ["Prazo", it.prazo && quando(it.prazo)], ["Área", nomeAreas(it)], ["Registros", resumo(it)],
+    ["Prazo", porId.has(id) && etiquetaPrazo(porId.get(id)) || it.prazo && quando(it.prazo)], ["Área", nomeAreas(it)], ["Registros", resumo(it)],
     ["Quem é", it.resumo?.relationship], ["Aniversário", it.resumo?.birthday && aniversario(it.resumo.birthday)],
     ["Maturidade", it.tipo === "note" && (MATURIDADE[it.autoridade] ?? it.autoridade)],
     ["Atualizado", quando(it.dia)], ["Arquivo", it.caminho],
@@ -414,30 +500,99 @@ async function carregarItem(id, lugar, fechar, focar) {
   if (focar) titulo.focus({ preventScroll: true });
 }
 
+// Partes de cada área, de 0 a 1; `so` limita o que entra na conta.
+const MEDIDAS = [
+  ["Em movimento", "mexido nos últimos 30 dias", i => i.dia && distancia(i.dia) >= -30],
+  ["Ligado", "com pelo menos uma ligação", (i, ligados) => ligados.has(i.id)],
+  ["Em dia", "das tarefas abertas, sem prazo vencido", i => i.grupo !== "atrasado", i => i.tipo === "task" && i.grupo],
+];
+let medida = 0;
+
+function radar(areas, valores) {
+  const X = 220, Y = 170, R = 124, n = areas.length;
+  const ponto = (k, v, mais = 0) => { const a = -Math.PI / 2 + k * Math.PI * 2 / n; return [X + (R * v + mais) * Math.cos(a), Y + (R * v + mais) * Math.sin(a)]; };
+  const volta = v => areas.map((_, k) => ponto(k, Array.isArray(v) ? v[k] : v).map(z => z.toFixed(1)).join(" ")).join(",");
+  return desenho("svg", { viewBox: "0 0 440 340", class: "radar", role: "img", "aria-label": `Radar das áreas: ${MEDIDAS[medida][0]}. A tabela traz os mesmos valores` },
+    ...[0.25, 0.5, 0.75, 1].map(v => desenho("polygon", { points: volta(v), class: "grade" })),
+    ...areas.map((a, k) => { const [x, y] = ponto(k, 1); return desenho("path", { d: `M${X} ${Y}L${x} ${y}`, class: "grade" }); }),
+    desenho("polygon", { points: volta(valores), class: "parte" }),
+    ...areas.map((a, k) => { const [x, y] = ponto(k, valores[k]);
+      return desenho("circle", { cx: x, cy: y, r: 4, class: "ponta" }, desenho("title", {}, `${a.titulo}: ${Math.round(valores[k] * 100)}%`)); }),
+    ...areas.map((a, k) => { const [x, y] = ponto(k, 1, 14);
+      return desenho("text", { x, y: y + 4, "text-anchor": Math.abs(x - X) < 9 ? "middle" : x > X ? "start" : "end" },
+        a.titulo.length > 13 ? a.titulo.slice(0, 12).trimEnd() + "…" : a.titulo); }));
+}
+
+function cartaoAreas(areas) {
+  const cartao = el("section", { class: "cartao inteiro" });
+  const ligados = new Set(dados.ligacoes.flatMap(l => [l.de, l.para]));
+  const montar = () => {
+    const [nome, explica, conta, so] = MEDIDAS[medida];
+    const valores = areas.map(a => {
+      const itens = dados.itens.filter(i => i.areas.includes(a.slug) && !i.arquivado && (!so || so(i)));
+      return itens.length ? itens.filter(i => conta(i, ligados)).length / itens.length : null;
+    });
+    // Sem o que medir não é zero: a área fica fora do desenho, e a tabela diz por quê.
+    const medidas = areas.map((a, k) => [a, valores[k]]).filter(([, v]) => v !== null);
+    cartao.replaceChildren(el("h2", {}, "Áreas da vida"),
+      el("div", { class: "chips", role: "group", "aria-label": "Medida" }, ...MEDIDAS.map(([t], k) => el("button", { class: "chip", type: "button",
+        "aria-pressed": String(k === medida), onclick: () => { medida = k; montar(); cartao.querySelectorAll(".chip")[k].focus(); } }, t))),
+      el("p", { class: "meta" }, `Parte de cada área: ${explica}`),
+      el("div", { class: "areas" }, medidas.length > 2 && medidas.length < 13 && radar(medidas.map(m => m[0]), medidas.map(m => m[1])),
+        el("div", { class: "rolagem-x" }, el("table", {},
+          el("thead", {}, el("tr", {}, ...["Área", "Itens", "Abertos", "Atrasados", nome].map(t => el("th", { scope: "col" }, t)))),
+          el("tbody", {}, ...areas.map((a, k) => el("tr", {}, el("td", {}, a.titulo, el("span", { class: "meta" }, a.ultimo ? quando(a.ultimo) : "sem movimento")),
+            el("td", {}, String(a.itens)), el("td", {}, String(a.abertos)),
+            el("td", { class: a.atrasados > 0 && "atrasado" }, String(a.atrasados)),
+            el("td", {}, valores[k] === null ? "nada a medir" : `${Math.round(valores[k] * 100)}%`))))))));
+  };
+  montar();
+  return cartao;
+}
+
 async function telaSaude() {
-  const lugar = el("div", { class: "coluna" }, el("p", { class: "vazio" }, "Verificando"));
-  tela.replaceChildren(topo("Saúde do cérebro"), el("div", { class: "rolagem" }, lugar));
+  const lugar = el("div", { class: "cockpit" }, el("p", { class: "vazio" }, "Verificando"));
+  tela.replaceChildren(topo("Cockpit"), el("div", { class: "rolagem" }, lugar));
   const n = numeroTela;
   let s;
   try { s = await pedir("/api/saude"); } catch (e) { lugar.replaceChildren(el("p", { class: "vazio" }, e.message)); return; }
   if (n !== numeroTela) return;
   const NOMES = { ok: "Em ordem", atencao: "Atenção", problema: "Problema" };
   const verifica = v => el("div", { class: "verifica" }, icone(v.estado === "ok" ? "circle-check" : "triangle-alert", v.estado),
-    el("div", {}, el("h2", {}, v.titulo), el("p", { class: "meta" }, `${NOMES[v.estado]}: ${v.detalhe}`),
+    el("div", {}, el("h3", {}, v.titulo), el("p", { class: "meta" }, `${NOMES[v.estado]}: ${v.detalhe}`),
       (v.itens?.length || v.linhas?.length) > 0 && el("details", {}, el("summary", {}, "Ver quais"),
-        ...[...new Set(v.itens)].map(i => linha(porId.get(i))).filter(Boolean), ...v.linhas.map(l => el("p", { class: "meta" }, l)))));
+        ...[...new Set(v.itens)].filter(i => porId.has(i)).map(i => linha(porId.get(i))), ...v.linhas.map(l => el("p", { class: "meta" }, l)))));
   const todas = [...s.verificacoes, ...s.sistema], certas = todas.filter(v => v.estado === "ok").length;
-  lugar.replaceChildren(
-    el("p", { class: "placar" }, el("strong", {}, `${certas} de ${todas.length}`), el("span", { class: "meta" }, "verificações em ordem")),
-    el("div", { class: "cartao" }, ...s.verificacoes.map(verifica)),
-    ...(s.areas.length ? [el("h2", { class: "secao" }, "Áreas da vida"), el("div", { class: "cartao rolagem-x" }, el("table", {},
-      el("thead", {}, el("tr", {}, ...["Área", "Itens", "Em aberto", "Atrasados", "Último movimento"].map(t => el("th", { scope: "col" }, t)))),
-      el("tbody", {}, ...s.areas.map(a => el("tr", {}, el("td", {}, a.titulo), el("td", {}, String(a.itens)), el("td", {}, String(a.abertos)),
-        el("td", { class: a.atrasados > 0 && "atrasado" }, String(a.atrasados)), el("td", {}, a.ultimo ? quando(a.ultimo) : "nenhum"))))))] : []),
-    ...(s.sugestoes.length ? [el("h2", { class: "secao" }, "Talvez falem da mesma coisa"), el("div", { class: "cartao" },
-      ...s.sugestoes.map(g => el("div", { class: "verifica" }, el("div", {},
-        linha(porId.get(g.de)), linha(porId.get(g.para)), el("p", { class: "meta" }, `Em comum: ${g.termos.join(", ")}`)))))] : []),
-    el("h2", { class: "secao" }, "Sistema"), el("div", { class: "cartao" }, ...s.sistema.map(verifica)));
+  const peso = { problema: 0, atencao: 1, ok: 2 };
+  const hoje = paraHoje(), vencidos = hoje.filter(i => i.grupo === "atrasado").length;
+  const indicador = (rotulo, valor, classe, resto) => el("div", { class: "indicador" }, el("p", { class: "meta" }, rotulo),
+    el("p", { class: `numero ${classe}` }, String(valor), resto && el("span", { class: "meta" }, resto)));
+  const recentes = tipo => dados.itens.filter(i => i.tipo === tipo && !i.arquivado).sort((a, b) => b.atualizado.localeCompare(a.atualizado)).slice(0, 4);
+  const cartao = (titulo, ...conteudo) => el("section", { class: "cartao" }, el("h2", {}, titulo), ...conteudo);
+  const habitos = dados.itens.filter(i => i.tipo === "habit" && i.situacao === "active" && !i.arquivado && i.resumo);
+  lugar.replaceChildren(...[
+    el("section", { class: "cartao inteiro indicadores", "aria-label": "Resumo" },
+      indicador("Atrasados", vencidos, vencidos ? "atrasado" : ""), indicador("Vencem hoje ou esperam você", hoje.length - vencidos, hoje.length - vencidos ? "hoje" : ""),
+      indicador("Em aberto", abertos().length, "destaque"), indicador("Verificações em ordem", certas, "", ` de ${todas.length}`)),
+    cartao("Para hoje", ...(hoje.length ? hoje.slice(0, 5).map(i => linha(i)) : [el("p", { class: "meta" }, "Nada para hoje")]),
+      hoje.length > 5 && el("button", { class: "discreto", type: "button", onclick: () => { semFiltros(); filtro.situacao = "hoje"; ir(modo === "pro" ? "" : "lista"); } }, `Ver os ${hoje.length}`)),
+    cartao("Saúde do cérebro",
+      el("div", { class: "medidor", role: "img", "aria-label": `${certas} de ${todas.length} verificações em ordem` },
+        ...todas.map(v => v.estado).sort((a, b) => peso[b] - peso[a]).map(v => el("i", { class: v }))),
+      ...s.verificacoes.sort((a, b) => peso[a.estado] - peso[b.estado]).map(verifica)),
+    habitos.length > 0 && cartao("Hábitos da semana", ...habitos.map(i => {
+      const { this_week: feitos, times_per_week: vezes } = i.resumo;
+      return el("button", { class: "habito", type: "button", onclick: () => ir(`item/${i.id}`) }, el("span", {}, i.titulo),
+        el("span", { class: `pontos ${feitos >= vezes ? "completo" : ""}`, "aria-hidden": "true" }, ...Array.from({ length: Math.min(vezes, 7) }, (_, k) => el("i", { class: k < feitos && "feito" }))),
+        el("span", { class: "meta" }, `${feitos} de ${vezes}`));
+    })),
+    s.areas.length > 0 && cartaoAreas(s.areas),
+    ...[["Reuniões", "meeting"], ["Decisões", "decision"], ["Rotinas", "automation"]].map(([t, tipo]) => [t, recentes(tipo)])
+      .filter(([, l]) => l.length).map(([t, l]) => cartao(t, ...l.map(i => linha(i)))),
+    s.sugestoes.length > 0 && el("section", { class: "cartao duplo" }, el("h2", {}, "Talvez falem da mesma coisa"), ...s.sugestoes.slice(0, 4).map(g => el("div", { class: "par" },
+      linha(porId.get(g.de)), linha(porId.get(g.para)), el("p", { class: "meta" }, `Em comum: ${g.termos.join(", ")}`)))),
+    cartao("Sistema", ...s.sistema.map(verifica)),
+  ].filter(Boolean));
 }
 
 function telaAjustes() {
@@ -448,14 +603,14 @@ function telaAjustes() {
   tela.replaceChildren(topo("Ajustes"), el("div", { class: "rolagem" }, el("div", { class: "coluna" },
     el("h2", { class: "secao" }, "Modo"), escolha("Modo", MODOS, modo, v => {
       modo = v; guardar("modo", v);
-      if (v !== "pro") Object.assign(filtro, { area: null, tipo: "", situacao: "tudo" });
+      if (v !== "pro") semFiltros();
       if (v === "zen") { filtro.q = ""; achados = null; }
     }),
     el("h2", { class: "secao" }, "Aparência"), escolha("Aparência", TEMAS, tema, v => { tema = v; guardar("tema", v); aplicarTema(); }),
     el("h2", { class: "secao" }, "Este cérebro"), el("div", { class: "cartao" },
       el("div", { class: "verifica" }, el("div", {}, el("h2", {}, dados.cerebro),
         el("p", { class: "meta" }, `${plural(dados.itens.length, "item", "itens")}, ${plural(dados.ligacoes.length, "ligação", "ligações")} e ${plural(areasEmUso().length, "área", "áreas")}. O painel só lê; a captura é a única gravação`))),
-      el("button", { class: "discreto", type: "button", onclick: () => ir("saude") }, "Ver a saúde do cérebro")))));
+      el("button", { class: "discreto", type: "button", onclick: () => ir("saude") }, "Abrir o cockpit")))));
 }
 
 // ---------------------------------------------------------------- captura
@@ -505,7 +660,7 @@ async function atualizar() {
     dados = d;
     porId = new Map(d.itens.map(i => [i.id, i]));
     // Não refaz a tela embaixo de quem está digitando a busca: só os dados dela.
-    if (tela.dataset.tela === "pro" && modo === "pro") mapa.dados(d.itens.filter(i => i.no_mapa), d.ligacoes, d.areas);
+    if (tela.dataset.tela === "pro" && modo === "pro") dadosDoMapa();
     const digitando = document.activeElement?.id === "busca", cursor = document.activeElement?.selectionStart;
     if (rota()[0] !== "ajustes" && rota()[0] !== "saude" || !tela.dataset.tela) mostrar();
     if (digitando && document.activeElement?.id !== "busca") { $("#busca")?.focus(); $("#busca")?.setSelectionRange(cursor, cursor); }
