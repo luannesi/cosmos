@@ -15,7 +15,7 @@ from .ids import agora
 # Formato do cérebro: o número que ele declara em metadata/tooling.yaml. Só muda
 # junto com uma migração em `migracao.py`. Sem o campo, `cosmos upgrade` recusa.
 FORMATO = 2
-TAG = "v0.7.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
+TAG = "v0.8.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
 
 PASTAS = [
     "inbox", "sources", "wiki", "areas", "resources", "projects", "tasks",
@@ -831,6 +831,72 @@ jobs:
       - run: python bin/cosmos trigger scan --format json
 """
 
+WF_CAPTURE = """\
+name: capture
+# Traz as capturas do celular assim que chegam (Acervo §14.2). Desligada até a
+# pessoa criar a variável COSMOS_CAPTURE: veja GUIDES/captura-celular.md, no kit.
+on:
+  repository_dispatch:
+    types: [cosmos-capture]
+  schedule:
+    - cron: '47 9 * * *'      # rede de segurança: um aviso pode se perder
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Uma por vez. A que espera lê tudo o que chegou até ela começar.
+concurrency:
+  group: capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: vars.COSMOS_CAPTURE == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: pip install pyyaml jsonschema
+      # O aviso só diz "há algo novo": nada do conteúdo dele é usado.
+      - name: capture
+        env:
+          CAPTURE_TOKEN: ${{ secrets.COSMOS_CAPTURE_TOKEN }}
+          COSMOS_ACTOR: cloud:claude-code
+          COSMOS_SURFACE: hosting:capture
+        run: |
+          set -euo pipefail
+          # A credencial da nuvem, como a pessoa a registrou na instalação.
+          git config user.name "cosmos-capture"
+          git config user.email "$(python -c 'import yaml; print(next(e["git_identity"] for e in yaml.safe_load(open("metadata/registries/executors.yaml", encoding="utf-8"))["executors"] if e["id"] == "cloud:claude-code"))')"
+          # A chave vale só para ler os apps, e só neste comando: não vai a disco.
+          export RESULTADO="$RUNNER_TEMP/capture.json"
+          GIT_CONFIG_COUNT=1 \\
+          GIT_CONFIG_KEY_0=credential.https://github.com.helper \\
+          GIT_CONFIG_VALUE_0='!f() { test "$1" = get && echo "password=$CAPTURE_TOKEN"; }; f' \\
+            python bin/cosmos inbox pull > "$RESULTADO"
+          python bin/cosmos sync > "$RUNNER_TEMP/sync.json"
+          # Só IDs e contagens vão para o registro da execução, nunca títulos.
+          python - "$RUNNER_TEMP/sync.json" <<'PY'
+          import json, os, sys
+          apps = json.load(open(os.environ["RESULTADO"], encoding="utf-8"))["apps"]
+          sync = json.load(open(sys.argv[1], encoding="utf-8"))
+          erros = [f"{a['app']}: {a['error']}" for a in apps if a.get("error")]
+          if not apps:
+              erros.append("nenhum app ligado: rode `cosmos inbox connect` no computador")
+          if not sync.get("pushed"):
+              erros.append("nada foi enviado: " + str(sync.get("push_reason") or sync.get("reason") or sync))
+          for a in apps:
+              print(f"{a['app']}: {len(a['new'])} novos, {len(a['updated'])} atualizados, {a['waiting']} à espera de notas")
+          for e in erros:
+              print(f"::error::{e}")
+          sys.exit(bool(erros))
+          PY
+"""
+
 
 def _escrever_ci(repo: Path, owner: str) -> None:
     gh = repo / ".github"
@@ -840,5 +906,6 @@ def _escrever_ci(repo: Path, owner: str) -> None:
                                    encoding="utf-8", newline="\n")
     for nome, corpo in (("validate.yml", WF_VALIDATE),
                         ("rebuild-indexes.yml", WF_INDEXES),
-                        ("lease-audit.yml", WF_LEASE)):
+                        ("lease-audit.yml", WF_LEASE),
+                        ("capture.yml", WF_CAPTURE)):
         (gh / "workflows" / nome).write_text(corpo, encoding="utf-8", newline="\n")

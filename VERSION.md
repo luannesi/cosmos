@@ -2,6 +2,14 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.8.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- As capturas do Klip e do Tawk podem entrar no cérebro assim que chegam ao GitHub, com o computador desligado. Nasce desligado; para ligar, veja [GUIDES/captura-celular.md](GUIDES/captura-celular.md)
+- A data da captura segue o fuso escolhido na instalação, e não o da máquina: antes, uma reunião da noite entraria duas vezes se outra máquina estivesse em UTC
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.7.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

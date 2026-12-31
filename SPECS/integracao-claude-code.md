@@ -149,7 +149,7 @@ cosmos-<classe>/
 │   ├── agents/                # gerados (derived) — não editar à mão
 │   ├── skills/                # session-protocol, pmms, decision-protocol, librarian
 │   └── hooks/                 # scripts dos hooks
-├── .github/workflows/         # validate, rebuild-indexes, lease-audit (ou equivalente do hosting)
+├── .github/workflows/         # validate, rebuild-indexes, lease-audit, capture (ou equivalente do hosting)
 ├── tools/
 │   ├── cosmos/                # CLI cosmos e worker (Python)
 │   ├── bm25/                  # índice lexical
@@ -393,6 +393,7 @@ Nenhuma é suficiente sozinha, e é por isso que há quatro: a primeira depende 
 | `validate` | `push`, `pull_request` | `cosmos validate` (schema, IDs, refs, privacy, protected paths por autor, EVT×commit) | não comita |
 | `rebuild-indexes` | após `validate` **com sucesso**, e só se `repo.yaml.views_builder: hosting` | `cosmos index rebuild` + `cosmos graph build`; commit `[skip ci]` só se houver diff | nunca commit vazio |
 | `lease-audit` | cron diário (hora definida no onboarding) | **lê** `audit/events.jsonl` e `runtime/runs/`; reporta RUNs com lease expirado, APVs vencidas, consumo por `budget_source` em `reports/` | não altera entidades e **não acrescenta EVT** |
+| `capture` | aviso do repositório do app, e uma vez por dia; só com a variável `COSMOS_CAPTURE` em `on` | `cosmos inbox pull` + `cosmos sync`, como `cloud:claude-code` (Acervo §14.2) | não usa o conteúdo do aviso, não escreve no repositório do app |
 
 Sem cron frequente; sem `--allow-empty`. Para classes local-only, o worker executa os três localmente.
 

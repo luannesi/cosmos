@@ -813,6 +813,8 @@ Um app que já grava as capturas da pessoa num repositório Git dela pode alimen
 - **Uma captura, um item.** O ID deriva da identificação da captura no app, então duas máquinas geram o mesmo item. O que já consta no ledger não volta, mesmo que o arquivo tenha sido apagado.
 - **Mudança na origem** atualiza o item enquanto ele estiver em `raw` e com o corpo como foi trazido. Item triado ou editado pela pessoa **MUST NOT** ser alterado. Exclusão na origem não apaga o item.
 - **Nada além do necessário.** De uma reunião entram as notas da pessoa e as da IA; a transcrição **MUST NOT** entrar, porque traz a fala de terceiros para um histórico que não se apaga. Reunião só com transcrição espera as notas.
+- **O fuso é o da pessoa** (`runtime/policies/quotas.yaml`), não o da máquina: a data faz parte do ID, e um servidor em outro fuso duplicaria a captura feita perto da meia-noite.
+- **Na chegada, se a pessoa ligar.** Onde há automação do hosting, o repositório do app pode avisar o cérebro a cada captura. O aviso só dispara a leitura: o conteúdo dele **MUST NOT** ser usado. A chave que lê os apps fica no cofre do hosting, nunca no cérebro.
 - O item nasce `external_source` e segue §14.1. Repositório sem acesso é informado em `error` e não impede os outros.
 
 ## 15. Retrieval (requisito do MVP)
