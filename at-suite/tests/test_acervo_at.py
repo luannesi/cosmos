@@ -122,6 +122,20 @@ def test_at05_conflicting_sources_both_survive(repo, cosmos):
 
 
 
+def test_prazo_vale_ao_criar_e_ao_atualizar(repo, cosmos):
+    """§8: o prazo dado na criação é gravado, e o que não é data é recusado."""
+    prazo = lambda t: str(frontmatter(find_entity(repo, t)).get("due_date") or "")  # noqa: E731
+    task = cosmos("task", "create", "--title", "Com prazo", "--due-date", "2026-10-01",
+                  identity=HUMAN, expect_ok=True).json()["id"]
+    assert prazo(task) == "2026-10-01"
+    for opcao in (("--due-date", "amanhã"), ("--field", "due_date=amanhã")):
+        assert cosmos("task", "create", "--title", "x", *opcao, identity=HUMAN).returncode != 0
+        assert cosmos("task", "update", task, *opcao, identity=HUMAN).returncode != 0
+    assert prazo(task) == "2026-10-01"
+    cosmos("task", "update", task, "--due-date", "", identity=HUMAN, expect_ok=True)
+    assert prazo(task) == ""
+
+
 @pytest.mark.at("acervo", 6)
 def test_at06_decision_traceability(repo, cosmos):
     """AT-06 / §11.1: decisão referencia contexto, alternativas, aprovação e resultado."""

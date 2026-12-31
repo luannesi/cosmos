@@ -198,11 +198,6 @@ def cmd_update(repo: Path, ident: Identidade, tipo: str, args) -> None:
         if evidencia and opcoes.get(campo_ev) is not None:
             entidades.registrar_evidencia(fm, campo_ev, opcoes[campo_ev], evidencia)
 
-    for k, v in list(opcoes.items()):
-        if k in ("due_date",):
-            fm[k] = v
-            opcoes.pop(k)
-
     entidades.aplicar_opcoes(repo, fm, opcoes, ident.ator)
     corpo = fm.pop("_corpo", corpo)
     yamlio.escrever(path, fm, corpo)

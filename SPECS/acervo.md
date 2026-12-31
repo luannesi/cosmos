@@ -517,7 +517,7 @@ owner: human:<owner> | agent:<id>
 assigned_agent: ""           # agente responsável por executar
 estimate: ""
 start_date: ""
-due_date: ""
+due_date: ""                 # data ISO; vazio = sem prazo. A CLI recusa valor que não seja data
 depends_on: []
 blocks: []
 acceptance_criteria: []

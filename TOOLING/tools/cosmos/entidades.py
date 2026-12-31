@@ -10,6 +10,7 @@ Regras que vivem aqui porque são do modelo, não da CLI:
 """
 from __future__ import annotations
 
+import datetime as _dt
 from pathlib import Path
 
 from . import areas, ids, registros, yamlio
@@ -26,7 +27,7 @@ ESQUEMA_ITEM = "1.0"      # versão gravada em cada entidade
 SO_POR_OPCAO = {"id", "type", "privacy", "execution", "sensitive", "privacy_class"}
 
 # Estes têm regra, e `--field` passa por ela.
-COM_REGRA = {"area", "other_areas", "birthday"}
+COM_REGRA = {"area", "other_areas", "birthday", "due_date"}
 
 
 def _numero(versao) -> tuple[int, ...]:
@@ -216,6 +217,16 @@ def criar(repo: Path, tipo: str, ator: str, opcoes: dict) -> dict:
     return fm
 
 
+def conferir_prazo(texto: str) -> str:
+    """Data ilegível não vira prazo: a lista e o painel a ignorariam sem avisar."""
+    if texto:
+        try:
+            _dt.datetime.fromisoformat(texto.replace("Z", "+00:00"))
+        except ValueError:
+            raise ErroCosmos(f"prazo inválido: `{texto}`; use AAAA-MM-DD", "schema")
+    return texto
+
+
 def _por_area(repo: Path, fm: dict, campo: str, valor) -> None:
     """Só áreas que existem e estão em uso; a principal não se repete nas outras."""
     # Quem já está numa área arquivada continua nela: só o que entra é conferido.
@@ -263,6 +274,8 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
             _por_area(repo, fm, chave, valor)
         elif chave == "birthday":
             fm["birthday"] = registros.conferir_aniversario(valor)
+        elif chave == "due_date":
+            fm["due_date"] = conferir_prazo(valor)
         elif chave in ("relationship", "times_per_week"):
             fm[chave] = valor
         elif chave in ("priority", "risk_hint", "model_policy", "project",

@@ -17,7 +17,7 @@ A troca fica em Ajustes e não apaga nada.
 | Modo | Tela inicial |
 |---|---|
 | Zen | O próximo assunto e a captura |
-| Minimal (padrão) | Busca e tudo o que está em aberto, por urgência |
+| Minimal (padrão) | Busca e tudo o que está em aberto, por urgência; as tarefas, por prazo |
 | Pro | Busca, filtros por área, tipo e situação, lista por dia, mapa e detalhes |
 
 No mapa, cada área é um território e os itens dela ficam dentro. A área se lê pela posição e pelo
