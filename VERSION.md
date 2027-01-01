@@ -2,6 +2,18 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.12.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- Texto com cara de senha, chave de acesso ou número de cartão é recusado antes de entrar no histórico. Numa captura vinda de outro app, só o valor é retirado
+- PDF, foto e planilha podem ter registro: `cosmos document create --title "..." --file resources/contrato.pdf`. `cosmos validate` avisa dos que ninguém registrou
+- As ligações entre itens são sempre as de agora, sem precisar refazer índice
+- Índice e grafo saíram do histórico do Git: cada máquina refaz os seus. A automação do GitHub que os gravava não existe mais
+- `cosmos --help` explica os comandos do dia a dia e lista os avançados numa linha. Nenhum comando saiu
+- Uma migração já publicada não muda mais de resultado quando o kit muda
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.11.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

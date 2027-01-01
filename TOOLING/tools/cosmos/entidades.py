@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Iterator
 
-from . import areas, campos, gitops, ids, registros, yamlio
+from . import anexos, areas, campos, gitops, ids, registros, yamlio
 from .repo import ErroCosmos, cfg_repo, nuvem_alcanca
 
 CAMPOS_COMUNS = ("id", "type", "schema_version", "title", "status",
@@ -28,7 +28,7 @@ ESQUEMA_ITEM = "1.0"      # versão gravada em cada entidade
 SO_POR_OPCAO = {"id", "type", "privacy", "execution", "sensitive", "privacy_class"}
 
 # Estes têm regra, e `--field` passa por ela.
-COM_REGRA = {"area", "other_areas", "birthday", "status"}
+COM_REGRA = {"area", "file", "other_areas", "birthday", "status"}
 
 
 def _numero(versao) -> tuple[int, ...]:
@@ -306,6 +306,8 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
             fm["authority"] = valor
         elif chave in ("area", "other_areas"):
             _por_area(repo, fm, chave, valor)
+        elif chave == "file":
+            fm["file"] = anexos.conferir(repo, valor)
         elif chave == "birthday":
             fm["birthday"] = registros.conferir_aniversario(valor)
         elif chave == "status":

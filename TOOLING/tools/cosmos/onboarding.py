@@ -113,9 +113,6 @@ PERGUNTAS: list[Pergunta] = [
              "metadata/repo.yaml.default_privacy",
              opcoes=["cloud_allowed", "local_only"], default="cloud_allowed",
              bloco="3.2 Repositórios e classes de privacidade"),
-    Pergunta("views_builder", "Quem comita views derivadas",
-             "metadata/repo.yaml.views_builder", opcoes=["hosting", "local_worker"],
-             default="local_worker", bloco="3.2 Repositórios e classes de privacidade"),
     Pergunta("allowed_channels", "Canais em que este repositório pode notificar",
              "metadata/repo.yaml.allowed_channels", lista=True, default="self",
              bloco="3.2 Repositórios e classes de privacidade"),
@@ -240,7 +237,6 @@ def materializar(repo: Path, r: dict, ator: str) -> list[str]:
 
     cfg = yamlio.ler_yaml(repo / "metadata" / "repo.yaml") or {}
     cfg.update({"remote": v("remote"), "default_privacy": v("default_privacy"),
-                "views_builder": v("views_builder"),
                 "allowed_channels": v("allowed_channels"),
                 "episodic": bool(v("episodic"))})
     yamlio.escrever_yaml(repo / "metadata" / "repo.yaml", cfg)

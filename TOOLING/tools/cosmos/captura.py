@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
-from . import entidades, gitops, ids, ledger, yamlio
+from . import entidades, gitops, ids, ledger, segredos, yamlio
 from .repo import ErroCosmos, Identidade
 
 CONFIG = "metadata/registries/capture.yaml"
@@ -309,7 +309,11 @@ def _puxar_app(repo: Path, ident: Identidade, app: str, cfg: dict,
         if conteudo is None:
             r["waiting"] += 1
             continue
-        titulo, corpo = _titulo(conteudo[0]), conteudo[1]
+        # Ninguém está aqui para responder: o valor sai, e o original continua no app.
+        corpo, no_corpo = segredos.mascarar(conteudo[1])
+        titulo, no_titulo = segredos.mascarar(_titulo(conteudo[0]))
+        if no_corpo or no_titulo:
+            r["masked"] = r.get("masked", 0) + 1
         if path:
             entidades.aplicar_opcoes(repo, fm, {"title": titulo}, ident.ator)
             if path.stem != entidades.nome_base(fm):

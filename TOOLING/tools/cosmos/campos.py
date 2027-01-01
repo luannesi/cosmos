@@ -37,7 +37,7 @@ COMUNS = {
     "id", "type", "schema_version", "title", "status", "created_at", "updated_at", "created_by",
     "updated_by", "authority", "valid_from", "valid_to", "relations", "conflicts", "provenance",
     "migrated_to", "migrated_from", "privacy", "execution", "sensitive", "area", "other_areas",
-    "project", "has_conflict", "evidence", "capture", "owner", "origin", "context", "risk_class",
+    "project", "has_conflict", "evidence", "capture", "owner", "origin", "context", "risk_class", "file",
 }
 POR_TIPO = {
     "project": {"owner_agent", "objective", "start_date", "target_date", "repository", "health", "scope",

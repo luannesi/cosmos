@@ -16,7 +16,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import entidades, ids, yamlio
+from . import anexos, entidades, ids, yamlio
 
 PALAVRA = re.compile(r"\w+", re.UNICODE)
 
@@ -28,12 +28,13 @@ def normalizar(texto: str) -> list[str]:
 
 
 def construir(repo: Path) -> dict:
-    docs = {}
+    docs, itens = {}, []
     for path in entidades.todas(repo):
         try:
             fm, corpo = yamlio.ler(path)
         except Exception:
             continue
+        itens.append((fm, corpo))
         texto = " ".join([str(fm.get("title", "")), corpo,
                           " ".join(str(v) for v in fm.values() if isinstance(v, str))])
         docs[fm.get("id") or ids.id_do_nome(path.name)] = {
@@ -46,7 +47,30 @@ def construir(repo: Path) -> dict:
             "valid_from": str(fm.get("valid_from") or ""),
             "valid_to": str(fm.get("valid_to") or ""),
         }
+    for rel in anexos.soltos(repo, itens):      # sem registro, ao menos o nome é achado
+        nome = rel.rsplit("/", 1)[-1]
+        docs[rel] = {"tokens": normalizar(nome), "path": rel, "title": nome, "type": "file",
+                     "privacy": "", "authority": "", "valid_from": "", "valid_to": ""}
     return docs
+
+
+def arestas(repo: Path) -> list[dict]:
+    """As ligações como estão nos arquivos agora."""
+    saida = []
+    for path in entidades.todas(repo):
+        try:
+            fm, corpo = yamlio.ler(path)
+        except Exception:
+            continue
+        for alvo in ids.links_do_corpo(corpo):
+            saida.append({"from": fm.get("id"), "predicate": "links_to", "to": alvo})
+        for r in fm.get("relations") or []:
+            if isinstance(r, dict) and r.get("target"):
+                saida.append({"from": fm.get("id"), "predicate": r.get("predicate"),
+                              "to": r.get("target")})
+        if fm.get("project"):
+            saida.append({"from": fm.get("id"), "predicate": "belongs_to", "to": fm["project"]})
+    return sorted(saida, key=lambda a: json.dumps(a, sort_keys=True))
 
 
 def gravar(repo: Path, docs: dict) -> None:
@@ -67,24 +91,8 @@ def gravar(repo: Path, docs: dict) -> None:
 
     g = repo / "graph"
     g.mkdir(parents=True, exist_ok=True)
-    arestas = []
-    for path in entidades.todas(repo):
-        try:
-            fm, corpo = yamlio.ler(path)
-        except Exception:
-            continue
-        for alvo in ids.links_do_corpo(corpo):
-            arestas.append({"from": fm.get("id"), "predicate": "links_to", "to": alvo})
-        for r in fm.get("relations") or []:
-            if isinstance(r, dict) and r.get("target"):
-                arestas.append({"from": fm.get("id"), "predicate": r.get("predicate"),
-                                "to": r.get("target")})
-        if fm.get("project"):
-            arestas.append({"from": fm.get("id"), "predicate": "belongs_to",
-                            "to": fm["project"]})
     (g / "graph.json").write_text(
-        json.dumps(sorted(arestas, key=lambda a: json.dumps(a, sort_keys=True)),
-                   ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(arestas(repo), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8", newline="\n")
 
 

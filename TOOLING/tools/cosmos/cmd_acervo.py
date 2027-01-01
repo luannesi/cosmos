@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import (areas, assinatura, captura, contexto, desfazer, entidades, episodico, gitops,
                ids, indice, layout, ledger, mapa, mescla, migracao, onboarding, operacao,
-               registros, saude, validador, yamlio)
+               registros, saude, segredos, validador, yamlio)
 from .repo import ErroCosmos, Identidade, cfg_repo, eh_protegido
 
 TIPOS = sorted(ids.PREFIXOS)
@@ -85,10 +85,30 @@ def commit(repo: Path, ident: Identidade, mensagem: str, tudo: bool = False,
     return gitops.head(repo)
 
 
+def _recusar_segredos(repo: Path, rels: list[str]) -> None:
+    """§17.7: o que entra no histórico não sai mais. O valor nunca aparece no aviso."""
+    op = operacao.ativa(repo)
+    if not op or op.aceita_segredo:
+        return
+    achados = []
+    for rel, n, linha in gitops.linhas_novas(repo, rels):
+        if not eh_protegido(rel) and (tipo := segredos.tipo(linha)):
+            # Só o código: o título, no nome do arquivo, pode ser o próprio segredo.
+            achados.append(f"{tipo} em `{ids.id_do_nome(Path(rel).name) or rel}`, linha {n}")
+    if achados:
+        gitops.com_caminhos(repo, rels, "reset", "-q")
+        mais = f" e mais {len(achados) - 5}" if len(achados) > 5 else ""
+        raise ErroCosmos(
+            f"parece haver {'; '.join(achados[:5])}{mais}. Nada foi gravado, porque o histórico do "
+            "Git não esquece. Guarde o valor num gerenciador de senhas e escreva aqui só onde ele "
+            "está. Se não for segredo, repita com `--allow-secret`", "privacy")
+
+
 def gravar(repo: Path, rels: list[str], mensagem: str, config=()) -> None:
     """Um commit só com estes arquivos; o que mais estiver separado no Git fica como está."""
     p = gitops.com_caminhos(repo, rels, "add", "-A")
     if p.returncode == 0:
+        _recusar_segredos(repo, rels)
         p = gitops.com_caminhos(repo, rels, *config, "commit", "-q", "--only", "-m", mensagem)
     if p.returncode != 0 and "nothing to commit" not in (p.stdout + p.stderr):
         raise ErroCosmos(f"commit falhou: {p.stderr.strip()}", "integrity")
@@ -1432,6 +1452,7 @@ def _add_campos(p: argparse.ArgumentParser) -> None:
     p.add_argument("--supersedes")
     p.add_argument("--field", action="append")
     p.add_argument("--due-date", dest="due_date")
+    p.add_argument("--file", help="o arquivo que este registro descreve, dentro do cérebro")
     p.add_argument("--evidence")
     p.add_argument("--source-refs", dest="source_refs", action="append")
     p.add_argument("--name")

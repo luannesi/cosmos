@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import textwrap
 from pathlib import Path
 
 from . import (captura, cmd_acervo as acervo, cmd_runtime as runtime, contexto, episodico, gitops, grafo, ids,
@@ -25,6 +26,17 @@ SEM_OPERACAO = {"validate", "health", "status", "search", "context", "map", "pan
                 "graph", "report", "quota", "model", "key", "onboarding", "backup", "restore", "episodic"}
 # Já desfazem o que fizeram pela metade, com as próprias regras.
 CUIDAM_DE_SI = {"commit", "sync", "upgrade"}
+
+# O que se usa no dia, na ordem da ajuda. O resto existe, e a ajuda o lista numa linha (§21.2).
+DO_DIA = {
+    "task": "tarefas", "note": "notas", "inbox": "capturas a triar", "decision": "decisões",
+    "project": "projetos", "area": "", "person": "pessoas", "habit": "hábitos", "meeting": "reuniões",
+    "source": "materiais de fora", "document": "documentos e anexos", "search": "", "context": "",
+    "panel": "", "map": "", "undo": "", "status": "", "validate": "", "health": "", "commit": "", "sync": "",
+    "conflict": "", "pause": "", "resume": "", "approval": "aprovações que esperam você",
+    "automation": "o que roda sozinho", "handoff": "trabalho passado de uma conversa a outra",
+    "init": "", "onboarding": "", "upgrade": "", "backup": "", "restore": "", "vault": "", "index": "", "key": "",
+}
 
 # Operações que um tipo de entidade tem além de create|update|show|list.
 OPERACOES = {
@@ -49,6 +61,7 @@ def _propagar_format(parser: argparse.ArgumentParser) -> None:
         parser.add_argument("--format", dest="formato", choices=["json", "text"])
     except argparse.ArgumentError:
         pass
+    parser.add_argument("--allow-secret", dest="allow_secret", action="store_true", help=argparse.SUPPRESS)
     for acao in parser._actions:
         if isinstance(acao, argparse._SubParsersAction):
             for sub in acao.choices.values():
@@ -56,11 +69,11 @@ def _propagar_format(parser: argparse.ArgumentParser) -> None:
 
 
 def _grupo(sub, nome: str, ajuda: str):
-    return sub.add_parser(nome, help=ajuda).add_subparsers(dest="sub", required=True)
+    return sub.add_parser(nome, help=ajuda, description=ajuda).add_subparsers(dest="sub", required=True)
 
 
 def _parser_de_entidade(sub, tipo: str) -> None:
-    s = _grupo(sub, tipo, f"entidades do tipo {tipo}")
+    s = _grupo(sub, tipo, DO_DIA.get(tipo) or f"entidades do tipo {tipo}")
     u = s.add_parser("update"); u.add_argument("id")
     for q in (s.add_parser("create"), u):
         acervo._add_campos(q)
@@ -277,8 +290,8 @@ def _parser_do_runtime(sub) -> None:
 
 
 def construir_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="cosmos", description="COSMOS: segundo cérebro em "
-                                                            "Markdown e Git")
+    ap = argparse.ArgumentParser(prog="cosmos", formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 description="COSMOS: segundo cérebro em Markdown e Git")
     ap.add_argument("--format", dest="formato", default="json", choices=["json", "text"])
     sub = ap.add_subparsers(dest="comando", required=True, metavar="comando")
     _parser_do_acervo(sub)
@@ -287,6 +300,10 @@ def construir_parser() -> argparse.ArgumentParser:
         _parser_de_entidade(sub, tipo)
     for p in sub.choices.values():
         _propagar_format(p)
+    ajuda = {a.dest: a for a in sub._choices_actions}
+    sub._choices_actions = [ajuda[c] for c in DO_DIA]
+    ap.epilog = ("avançado (cada um explica o que faz com --help):\n" + textwrap.fill(
+        ", ".join(sorted(set(sub.choices) - set(DO_DIA))), 78, initial_indent="  ", subsequent_indent="  "))
     return ap
 
 
@@ -417,7 +434,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if c in SEM_OPERACAO or c in TIPOS and args.sub in ("show", "list"):
         return _executar(repo, ident, args)
-    with operacao.Operacao(repo, devolver=c not in CUIDAM_DE_SI):
+    with operacao.Operacao(repo, devolver=c not in CUIDAM_DE_SI) as op:
+        op.aceita_segredo = args.allow_secret
         return _executar(repo, ident, args)
 
 

@@ -29,6 +29,23 @@ def com_caminhos(repo: Path, rels: list[str], *args: str) -> subprocess.Complete
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
+def linhas_novas(repo: Path, rels: list[str]) -> Iterator[tuple[str, int, str]]:
+    """(arquivo, número, linha) do que está separado para o commit e ainda não existia."""
+    quais, rel, n, no_trecho = set(rels), "", 0, False
+    for l in git(repo, "-c", "core.quotepath=off", "diff", "--cached", "-U0", "--no-color", "--no-ext-diff",
+                 "--no-textconv", "--no-renames").stdout.split("\n"):
+        if l.startswith("diff --git "):
+            no_trecho = False
+        elif m := re.match(r"@@ -\S+ \+(\d+)", l):
+            no_trecho, n = True, int(m[1])
+        elif not no_trecho and l.startswith("+++ "):
+            rel = l[4:].strip('"\t').removeprefix("b/")
+        elif no_trecho and l.startswith("+"):
+            if rel in quais:
+                yield rel, n, l[1:]
+            n += 1
+
+
 def existem_em_head(repo: Path, rels: list[str]) -> set[str]:
     if not rels:
         return set()

@@ -92,7 +92,7 @@ remote: ""                     # hosting escolhido pelo usuário (GitHub, GitLab
 allowed_channels: []           # canais em que este repositório pode notificar/agir
 external_actions_allowed: false
 cross_repo_refs: read_only     # nunca copiar conteúdo entre classes
-views_builder: hosting | local_worker   # único executor autorizado a comitar indexes/ e graph/
+views_builder: hosting | local_worker   # em desuso (§18): os derivados não vão mais ao Git
 default_privacy: cloud_allowed | local_only
 ```
 
@@ -146,8 +146,8 @@ cosmos-<classe>/
 │   ├── sessions/          # SES
 │   ├── automations/       # AUT (definições)
 │   └── policies/          # PROTEGIDO — só humano escreve
-├── indexes/               # derived — regenerável
-├── graph/                 # derived — regenerável
+├── indexes/               # derived — cada máquina refaz; fora do Git
+├── graph/                 # derived — cada máquina refaz; fora do Git
 └── audit/
     └── events.jsonl       # append-only, nunca regenerado
 ```
@@ -192,7 +192,7 @@ Um agente que precise de mudança nesses caminhos abre uma tarefa A4 para o huma
 
 Por isso o validador não se contenta em verificar que as oito seções de §9.4 existem: os itens 4 (protected paths) e 6 (tetos de autonomia) são **gerados** de `metadata/repo.yaml` e `runtime/agents/registry.yaml` — ambos já protegidos — e conferidos por hash. Divergência é violação `integrity`, não aviso.
 
-**Executores vs. agentes:** são identidades distintas com autoridades distintas. O agente (`agent:*`) é quem decide; o executor (`cloud:claude-code`, `executor:local_worker`) é o processo que age, com credencial Git própria (§17.1). Nenhum dos dois escreve em protected paths. Nenhum dos dois edita `audit/events.jsonl` diretamente: o ledger só cresce pelo adapter `cosmos audit append`, que qualquer executor invoca — a concorrência entre eles é resolvida por `merge=union` (§17.1), não por exclusividade. A única exclusividade do repositório é a do `views_builder` (§18), porque views são regeneradas por inteiro e duas gerações simultâneas divergem; linhas de audit, não.
+**Executores vs. agentes:** são identidades distintas com autoridades distintas. O agente (`agent:*`) é quem decide; o executor (`cloud:claude-code`, `executor:local_worker`) é o processo que age, com credencial Git própria (§17.1). Nenhum dos dois escreve em protected paths. Nenhum dos dois edita `audit/events.jsonl` diretamente: o ledger só cresce pelo adapter `cosmos audit append`, que qualquer executor invoca — a concorrência entre eles é resolvida por `merge=union` (§17.1), não por exclusividade.
 
 ### 4.2 Camada episódica — repositório fora do acervo canônico
 
@@ -666,6 +666,8 @@ O corpo da ata distingue fatos, decisões, ações, responsáveis, prazos e pend
 
 Mantêm ID, status, origem, validade, datas críticas, responsáveis e referências relacionadas.
 
+**Anexos.** Um PDF, uma foto ou uma planilha fica no cérebro como arquivo comum, e o registro dele é um `document` ou `source` com o campo `file`: o caminho dentro do cérebro, com `/`. A CLI **MUST** recusar caminho que não existe ou que sai do cérebro. No validador, `file` que aponta para arquivo ausente é erro, e arquivo sem registro nem citação é aviso.
+
 ## 9. Project State Protocol e Session Protocol
 
 ### 9.1 Project State
@@ -709,7 +711,7 @@ O HND de encerramento é **best-effort** (uma sessão pode ser encerrada abrupta
 
 ### 9.4 Conteúdo mínimo de `AGENTS.md`
 
-1. Identificação do repositório (`repo_id`, `privacy_class`, `default_privacy`, `views_builder`).
+1. Identificação do repositório (`repo_id`, `privacy_class`, `default_privacy`).
 2. Os passos do Session Protocol (§9.3) na ordem, com os comandos CLI exatos.
 3. Regra de escrita: toda entidade é criada/alterada via `cosmos <tipo> …`; nunca edição direta de frontmatter; `cosmos sync` é o único comando de sincronização.
 4. Lista de protected paths e a instrução "abra tarefa A4 se precisar de mudança".
@@ -840,6 +842,7 @@ Um app que já grava as capturas da pessoa num repositório Git dela pode alimen
 - **Nada além do necessário.** De uma reunião entram as notas da pessoa e as da IA; a transcrição **MUST NOT** entrar, porque traz a fala de terceiros para um histórico que não se apaga. Reunião só com transcrição espera as notas.
 - **O fuso é o da pessoa** (`runtime/policies/quotas.yaml`), não o da máquina: a data faz parte do ID, e um servidor em outro fuso duplicaria a captura feita perto da meia-noite.
 - **Na chegada, se a pessoa ligar.** Onde há automação do hosting, o repositório do app pode avisar o cérebro a cada captura. O aviso só dispara a leitura: o conteúdo dele **MUST NOT** ser usado. A chave que lê os apps fica no cofre do hosting, nunca no cérebro.
+- **Segredo não entra.** O trecho com forma de senha, chave ou cartão (§17.7) é trocado por `[removido: …]`, e `masked` diz em quantas capturas isso ocorreu. O original continua no app.
 - O item nasce `external_source` e segue §14.1. Repositório sem acesso é informado em `error` e não impede os outros.
 
 ## 15. Retrieval (requisito do MVP)
@@ -849,7 +852,7 @@ Query → BM25 + Graph + Wiki + Area/Project State + Decisions → Context Build
 ```
 
 - **BM25** (busca lexical) é baseline obrigatória: índice sobre frontmatter + corpo de todas as entidades e notas; reconstruível; armazenado em `indexes/`.
-- **Graph** derivado de IDs e wikilinks; consultas: vizinhos, caminho, subárvore de projeto/área; armazenado em `graph/`.
+- **Graph** derivado de IDs e wikilinks; consultas: vizinhos, caminho, subárvore de projeto/área. Consulta **MUST** partir dos arquivos, e não do que está em `graph/`: o arquivo derivado pode estar velho.
 - **Vector DB** permanece opcional (§27) e só entra com ganho mensurável.
 - **Camada episódica** (§4.2), quando presente, entra como bloco **separado e marcado**, nunca fundido às entidades; ausente, a consulta funciona sem ela.
 
@@ -966,7 +969,7 @@ Como cada entidade é um arquivo próprio com ID único, conflitos só ocorrem e
 | 1 | Commit de **claim** rejeitado (non-fast-forward) | descartar só o commit do claim, **nunca** rebase/merge; o que ainda não foi publicado e o que está pendente ficam; reavaliar a fila | Runtime §11 |
 | 2 | `RUN.checkpoint` divergente (`version_hash` local ≠ remoto) | **nunca** last-write-wins; `cosmos run merge` exibe diff e exige decisão explícita | §7.4, §21 |
 | 3 | `audit/events.jsonl` | `merge=union` (linhas independentes, ordem por `ts`) | §17.1 |
-| 4 | Views derivadas (`indexes/`, `graph/`) | nunca mescladas — regeneradas pelo `views_builder` | §19 |
+| 4 | Views derivadas (`indexes/`, `graph/`) | fora do Git; cada máquina refaz as suas | §18 |
 | 5 | Área State, PER e HAB | união campo a campo a partir da versão em comum: o que só um lado mudou entra; os registros de §7.3.2 e o `narrative` dos dois lados ficam; só campo mudado dos dois lados segue a ordem 6. A parte derivada do Área State é refeita | §7.3.2, §9.2 |
 | 6 | Qualquer outra entidade | `updated_at` mais recente vence; listas unidas; perdedor em `conflicts` | esta seção |
 
@@ -1058,13 +1061,21 @@ Um sistema que, sem chave, tratasse todo commit como humano inverteria a falha: 
 
 **Limites honestos desta garantia.** A assinatura prova que a chave privada foi usada na máquina que a guarda. Não prova que uma pessoa a acionou conscientemente: quem comprometa a máquina do usuário e a frase-secreta assina o que quiser. O que ela compra é a **redução da superfície** — de "qualquer sessão na nuvem, com dois comandos" para "acesso à máquina do usuário e à frase-secreta". É uma fronteira real, não uma prova absoluta.
 
+### 17.7 Segredos
+
+O histórico do Git não esquece: apagar depois não tira. A CLI **MUST** recusar a gravação cujas linhas novas tenham forma de chave privada, chave de acesso, senha ou número de cartão, e **MUST NOT** repetir o valor no erro.
+
+- **É rede, não garantia.** Reconhece formas; uma senha escrita no meio de uma frase passa. A regra continua a ser não escrever senhas no cérebro.
+- **A exceção é da pessoa.** `--allow-secret` grava assim mesmo, e o `guard` pede a confirmação dela (Runtime §16).
+- **`.gitignore`** cobre `.env*`, `*.pem` e `*.key`.
+
 ## 18. Git, commits e mudança de schema
 
-Git é o mecanismo de versionamento recomendado. Mudança incompatível de schema requer migração, changelog, validação e rollback. Automação **MUST NOT** criar commits vazios; automação **SHOULD** escrever apenas em `indexes/`, `graph/`, `audit/` e `runtime/`.
+Git é o mecanismo de versionamento recomendado. Mudança incompatível de schema requer migração, changelog, validação e rollback. Automação **MUST NOT** criar commits vazios; automação **SHOULD** escrever apenas em `audit/` e `runtime/`.
 
 **Branch:** todo commit operacional (entidades, `runtime/`, `audit/`) vai diretamente para a branch principal; branches e PRs são usados para alterações em protected paths, ou quando o proprietário pede para revisar antes. O ramo que a sessão na nuvem abre sozinha é detalhe do ambiente: `cosmos sync` o entrega na principal (§17.1). Um claim ou RUN em branch não existe para a fila.
 
-**Construtor único de views:** cada repositório declara em `metadata/repo.yaml` um único `views_builder` (a automação do hosting, ou o worker local quando não há remoto). Só ele comita `indexes/` e `graph/`; os demais executores reconstroem localmente e descartam o diff.
+**Derivados fora do Git.** `indexes/*.json` e `graph/*.json` **MUST NOT** entrar no histórico: cada máquina refaz os seus, e o que se refaz não precisa viajar, nem conflitar. O upgrade tira os antigos do Git sem apagar os arquivos. O campo `views_builder` de `metadata/repo.yaml` continua aceito e não tem mais efeito.
 
 ### 18.1 Formato do cérebro e upgrade
 
@@ -1072,7 +1083,7 @@ Todo repositório declara em `metadata/tooling.yaml` um inteiro, `format_version
 
 **Quando o formato muda.** Acrescentar campo ou tipo opcional não muda o formato: leitores preservam o que não conhecem (§7.5). Renomear, remover ou mudar o sentido de algo **MUST** criar o formato seguinte, e ele só entra com quatro peças: texto normativo, esquema, migração e um cérebro de exemplo do formato anterior em `at-suite/instancias/`.
 
-**Cadeia.** Migrações são numeradas e aplicadas uma a uma. Migração publicada **MUST NOT** ser editada nem removida; o conserto é a seguinte. A suíte **MUST** levar todo cérebro de exemplo ao formato atual.
+**Cadeia.** Migrações são numeradas e aplicadas uma a uma. Migração publicada **MUST NOT** ser editada nem removida; o conserto é a seguinte. Ela **MUST** levar consigo as regras de que depende (nome de arquivo, campos), em módulo próprio: se usasse as do código em uso, mudaria quando ele mudasse. A suíte confere o resultado dela byte a byte. A suíte **MUST** levar todo cérebro de exemplo ao formato atual.
 
 **`cosmos upgrade`**, rodado pelo kit novo dentro do cérebro:
 
@@ -1103,7 +1114,7 @@ Cada artefato declara `kind: canonical | derived | cache | temporary` no frontma
 
 ## 20. Validação
 
-O validador detecta: IDs duplicados ou fora do formato; `AGENTS.md` sem as seções de §9.4 **ou com os itens 4 e 6 divergindo do hash das fontes protegidas** (§4.1); `privacy: local_only` em repositório cujo `remote` é alcançável pelo runtime na nuvem; caminho acima de 200 caracteres, com caractere proibido em Windows (`< > : " | ? *`), terminando em ponto ou espaço, ou usando nome reservado (`CON`, `NUL`, `COM1`…); arquivo de texto versionado com `CRLF` (§17.1 exige normalização); `Actor:` cuja credencial não consta em `metadata/registries/executors.yaml`, ou que diverge do mapeamento credencial→ator (§17.1); `default_privacy: local_only` com `views_builder: hosting`; marcadores de conflito em qualquer arquivo; identidade de executor sem trailer ou identidade humana com trailer; commit com trailer `Actor: agent:*` tocando protected path; commit de agente sem trailers; APV A4 com `decided_by: human:*` gravada em commit com trailer de agente; `indexes/`/`graph/` comitados por executor que não é o `views_builder`; referências inexistentes; ciclos proibidos em `depends_on`; schema inválido; status inválido; datas inconsistentes; entidades órfãs; links quebrados; versões incompatíveis; índice inconsistente; **`privacy: local_only` com `execution: cloud` ou `any`; `status: blocked` sem `blocked_reason`, ou `blocked_reason` fora do vocabulário de §8.3; alteração em entidade com `migrated_to` preenchido; lease expirado sem RUN abandonado; evento A2+ sem approval/policy; escrita em protected path por ator `agent:*`; escrita que rebaixa `privacy`, `privacy_class` ou `execution` num commit com trailer de agente (Runtime §14 — é A4)**; **`authority` fora do vocabulário de §6; `valid_to` anterior a `valid_from`; entidade com `authority: superseded` sem `valid_to` ou sem alguém que a aponte por `supersedes`; `relations.predicate` fora do vocabulário de §7.6 ou com `target` inexistente; duas entidades ligadas por `contradicts` ambas vigentes e ambas `canonical` ou `active` (categoria `semantic`); entidade canônica cujo `source_refs` aponte para registro da camada episódica como fonte primária (§4.2); conteúdo canônico presente apenas no repositório episódico; `metadata/tooling.yaml` ausente, sem `vendored_tag`, ou alterado em commit com trailer de agente (§21.1)**; **commit tocando protected path sem assinatura verificável de chave `human:*`; APV A4 (ou A3 `out_of_band`) cuja decisão foi gravada em commit sem assinatura humana; commit com assinatura que **não** verifica contra `metadata/registries/allowed_signers`; linha removida de `allowed_signers` entre dois commits (§17.6 admite expirar, nunca apagar); chave privada em qualquer caminho versionado, em qualquer classe de privacidade; `allowed_signers` alterado em commit não assinado por chave humana (§17.6)**.
+O validador detecta: IDs duplicados ou fora do formato; `AGENTS.md` sem as seções de §9.4 **ou com os itens 4 e 6 divergindo do hash das fontes protegidas** (§4.1); `privacy: local_only` em repositório cujo `remote` é alcançável pelo runtime na nuvem; caminho acima de 200 caracteres, com caractere proibido em Windows (`< > : " | ? *`), terminando em ponto ou espaço, ou usando nome reservado (`CON`, `NUL`, `COM1`…); arquivo de texto versionado com `CRLF` (§17.1 exige normalização); `Actor:` cuja credencial não consta em `metadata/registries/executors.yaml`, ou que diverge do mapeamento credencial→ator (§17.1); marcadores de conflito em qualquer arquivo; identidade de executor sem trailer ou identidade humana com trailer; commit com trailer `Actor: agent:*` tocando protected path; commit de agente sem trailers; APV A4 com `decided_by: human:*` gravada em commit com trailer de agente; referências inexistentes; `file` que não existe (§8.8); ciclos proibidos em `depends_on`; schema inválido; status inválido; datas inconsistentes; entidades órfãs; links quebrados; versões incompatíveis; índice inconsistente; **`privacy: local_only` com `execution: cloud` ou `any`; `status: blocked` sem `blocked_reason`, ou `blocked_reason` fora do vocabulário de §8.3; alteração em entidade com `migrated_to` preenchido; lease expirado sem RUN abandonado; evento A2+ sem approval/policy; escrita em protected path por ator `agent:*`; escrita que rebaixa `privacy`, `privacy_class` ou `execution` num commit com trailer de agente (Runtime §14 — é A4)**; **`authority` fora do vocabulário de §6; `valid_to` anterior a `valid_from`; entidade com `authority: superseded` sem `valid_to` ou sem alguém que a aponte por `supersedes`; `relations.predicate` fora do vocabulário de §7.6 ou com `target` inexistente; duas entidades ligadas por `contradicts` ambas vigentes e ambas `canonical` ou `active` (categoria `semantic`); entidade canônica cujo `source_refs` aponte para registro da camada episódica como fonte primária (§4.2); conteúdo canônico presente apenas no repositório episódico; `metadata/tooling.yaml` ausente, sem `vendored_tag`, ou alterado em commit com trailer de agente (§21.1)**; **commit tocando protected path sem assinatura verificável de chave `human:*`; APV A4 (ou A3 `out_of_band`) cuja decisão foi gravada em commit sem assinatura humana; commit com assinatura que **não** verifica contra `metadata/registries/allowed_signers`; linha removida de `allowed_signers` entre dois commits (§17.6 admite expirar, nunca apagar); chave privada em qualquer caminho versionado, em qualquer classe de privacidade; `allowed_signers` alterado em commit não assinado por chave humana (§17.6)**.
 
 **São apenas aviso:** identidade de executor sem trailer, e identidade humana com trailer. São reportados porque indicam defeito de implementação ou caminho de escrita não governado — mas nenhuma decisão de autorização depende deles.
 
@@ -1115,36 +1126,44 @@ Categorias: `syntax`, `schema`, `reference`, `semantic`, `integrity`, `policy`, 
 
 A CLI é um comando só, `cosmos`. O contrato dela tem duas partes: esta, dos comandos do acervo, e Runtime §38, dos comandos de execução. Um binding (Integração §11) pode acrescentar comandos próprios do seu perfil, mas **MUST NOT** declarar lista paralela nem renomear estes. Um nome **MUST NOT** ter dois significados: o que existe nas duas partes (`task`, `run`, `approval`…) é o mesmo tipo de entidade com operações diferentes.
 
+**Uso do dia:**
+
 ```text
 cosmos init | validate | status | health       # health: §21.1 (toolchain em execução × vendorizado)
-cosmos id new <tipo>
 cosmos <tipo> create|update|show|list        # qualquer tipo de §7.3: PRJ TSK DEC SRC APV AUT HND …
-cosmos run merge|reset|repair <RUN-id>       # §17.3 ordem 2; repair e reset são A4
+    [--file <caminho>]                       # anexo do item (§8.8)
 cosmos conflict list | resolve <id> --keep <lado>   # §17.3 ordem 6; limpa `conflicts`
 cosmos inbox add                             # ingestão externa: nasce external_source (§14.1)
 cosmos inbox connect <app> <url> [--since <data>] | disconnect <app> | pull   # capturas de outros apps (§14.2)
 cosmos context --agent|--task|--source|--executor [--as-of <data>] [--budget <tokens>]
 cosmos search "q" [--as-of <data>] | index rebuild
-cosmos graph build | neighbors <id> [--predicate] | path <a> <b> | subtree <id> [--depth]
 cosmos area create <slug> | sync [<slug>] | show <slug> | list | archive <slug> | unarchive <slug>
 cosmos area rename <slug> [<novo>] [--title]  # §9.2: o nome antigo continua a valer
 cosmos person log <PER-id> --text "…" [--date]  # registro datado (§7.3.2)
 cosmos habit log <HAB-id> [--date] [--text]    # marca o dia; repetir não duplica
 cosmos undo <commit>…                         # §18.2: volta atrás em mudanças de itens
 cosmos map | panel                           # retrato do cérebro em HTML; painel local
-cosmos promote <ref-episódica> --as <tipo> [--dry-run]   # §4.2: único caminho episódico → canônico
-cosmos episodic status | search "q"          # camada episódica (§4.2); somente leitura
 cosmos commit | sync                         # único caminho de commit e sincronização de agentes
 cosmos key new <papel> | register <papel> <arquivo.pub> | verify [<commit>] | list
-cosmos audit append|verify
-cosmos bootstrap sync
 cosmos upgrade [--apply | --undo]            # leva o cérebro ao formato do kit (§18.1); sem opção, só mostra o plano
-cosmos schema migrate                        # completa entidades antigas (§7.5); nunca rebaixa
-cosmos repo migrate <classe-origem> <classe-destino>   # reclassificação de privacidade (§28.2), A4
 cosmos vault import <dir> [--dry-run]        # importa segundo cérebro legado (§28.1)
 cosmos onboarding run|report|questions
 cosmos backup | restore
 cosmos pause | resume                        # cria/remove runtime/PAUSED
+```
+
+**Avançado** (§21.2):
+
+```text
+cosmos id new <tipo>
+cosmos run merge|reset|repair <RUN-id>       # §17.3 ordem 2; repair e reset são A4
+cosmos graph build | neighbors <id> [--predicate] | path <a> <b> | subtree <id> [--depth]
+cosmos promote <ref-episódica> --as <tipo> [--dry-run]   # §4.2: único caminho episódico → canônico
+cosmos episodic status | search "q"          # camada episódica (§4.2); somente leitura
+cosmos audit append|verify
+cosmos bootstrap sync
+cosmos schema migrate                        # completa entidades antigas (§7.5); nunca rebaixa
+cosmos repo migrate <classe-origem> <classe-destino>   # reclassificação de privacidade (§28.2), A4
 ```
 
 Pontos que um implementador não conseguiria inferir da lista:
@@ -1180,6 +1199,15 @@ Três estados, com códigos de saída distintos:
 - **`broken`** — falta ferramenta obrigatória, `tooling.yaml` ausente ou ilegível, ou pré-condição de plataforma violada. Nada autônomo roda.
 
 O comando é **somente leitura**: nunca atualiza, nunca instala, nunca corrige. Alinhar o toolchain é `cosmos upgrade` (§18.1), que é escrita em protected path e portanto humana. Um `health` que se conserta sozinho seria um caminho de escrita não governado com nome tranquilizador.
+
+### 21.2 Uso do dia e avançado
+
+O contrato é maior do que o uso. Quem só guarda, acha e decide não precisa saber que existem cotas, delegação ou camada episódica.
+
+- `cosmos --help` **MUST** explicar os comandos de uso do dia e listar os avançados só pelo nome, no fim. Todo comando fica em um grupo, e só um.
+- Avançado não é obsoleto: funciona igual, e `cosmos <comando> --help` o explica.
+- O que um guia, um comando de conversa ou uma skill manda a pessoa usar **MUST** estar no uso do dia.
+- Um cérebro que não usa nada do avançado é conforme. A parte avançada **MUST NOT** gerar erro nem aviso no validador enquanto não for usada.
 
 ## 22. API
 

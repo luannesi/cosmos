@@ -323,3 +323,14 @@ def test_chave_do_workflow_chega_ao_git(repo):
 
     assert "password=segredo-de-teste" in pedir("github.com")
     assert "segredo-de-teste" not in pedir("example.invalid")
+
+
+def test_segredo_capturado_no_celular_chega_sem_o_valor(repo, cosmos, klip):
+    ligar(cosmos, klip, "klip")
+    klip.coleta(titulo="wifi da casa", extra="- Nota: senha: tr0ub4dor, da sala\n")
+    klip.coleta(chave="00000002", titulo="Receita")
+    r = puxar(cosmos)
+    assert len(r["new"]) == 2 and r["masked"] == 1
+    texto = "".join(find_entity(repo, i).read_text(encoding="utf-8") for i in r["new"])
+    assert "tr0ub4dor" not in texto and "[removido: senha]" in texto and "da sala" in texto
+    assert puxar(cosmos)["updated"] == []
