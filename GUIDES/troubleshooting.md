@@ -69,6 +69,20 @@ No Git Bash, usado pelo Claude Code, isso não acontece.
 bin/cosmos resume
 ```
 
+## O Claude Code nega tudo
+
+A proteção nega quando não consegue rodar. Num terminal, na pasta do cérebro:
+
+```bash
+sh .claude/hooks/hook.sh guard.py < /dev/null
+```
+
+Se aparecer "Python 3 nao encontrado", instale o Python 3.10 ou mais novo. No Windows, use o Git Bash, que vem com o Git. Se a resposta for um JSON com "a proteção não entendeu o pedido", ela está rodando; rode `bin/cosmos health` e siga o que ele disser.
+
+## Um aviso diz que não conseguiu ler um arquivo
+
+O cabeçalho desse arquivo, entre as duas linhas `---`, não está em YAML válido. O resto do cérebro continua a funcionar. Corrija o cabeçalho, ou peça ao Claude: "conserte o cabeçalho de <arquivo>".
+
 ## `cosmos validate` não devolve `[]`
 
 Cada item da lista diz a categoria, a mensagem e o arquivo. Mostre a saída à IA e peça a correção.

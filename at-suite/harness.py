@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -141,7 +142,7 @@ def frontmatter(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     if not text.startswith("---"):
         raise AssertionError(f"{path} não tem frontmatter — viola Acervo §7.1")
-    _, fm, _ = text.split("---", 2)
+    fm = re.split(r"^---[ \t]*$", text, maxsplit=2, flags=re.M)[1]
     return yaml.safe_load(fm) or {}
 
 

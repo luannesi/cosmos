@@ -60,6 +60,10 @@ class PedeConfirmacao(Exception):
     """Só segue com o sim de uma pessoa, dado fora da conversa. Leva o número do PR."""
 
 
+class SoDoDono(PedeConfirmacao):
+    """Comando da CLI que muda regra ou proteção. Leva o que ele faz, em palavras."""
+
+
 class Palavra(str):
     """
     Uma palavra da linha. `aberta`: tem um valor que só o shell conhece.
@@ -259,6 +263,68 @@ def _opcao(arg: str, proibidas: tuple[str, ...]) -> bool:
     return nome.startswith("--") and len(nome) > 3 and any(o.startswith(nome) for o in proibidas)
 
 
+def _so_do_dono(a) -> str:
+    """O que o comando faz, se só o proprietário pode decidir; ou vazio (Runtime §16)."""
+    comando, sub = a.comando, getattr(a, "sub", None)
+    fixos = {
+        ("onboarding", "run"): "refaz a configuração do cérebro: identidades, privacidade e cotas",
+        ("bootstrap", "sync"): "regrava o AGENTS.md, que todo agente segue",
+        ("agent", "sync"): "regrava os agentes em .claude/agents",
+        ("automation", "create"): "cria uma automação",
+        ("automation", "update"): "muda o que uma automação pode fazer",
+        ("automation", "promote"): "dá mais autonomia a uma automação",
+        ("approval", "approve"): "aprova uma ação em seu nome",
+        ("approval", "reject"): "rejeita uma ação em seu nome",
+        ("approval", "update"): "altera um pedido de aprovação",
+        ("run", "reset"): "apaga o progresso de uma execução",
+        ("run", "repair"): "altera o progresso de uma execução",
+        ("repo", "migrate"): "leva um item para outro cérebro",
+        ("inbox", "connect"): "liga uma nova fonte de capturas",
+        ("inbox", "disconnect"): "desliga uma fonte de capturas",
+        ("key", "new"): "cria uma chave de assinatura",
+        ("vault", "import"): "copia para o cérebro uma pasta de fora dele",
+    }
+    if (comando, sub) in fixos:
+        return fixos[comando, sub]
+    if comando == "resume":
+        return "retira a pausa: as automações voltam a rodar"
+    if comando == "upgrade" and (a.apply or a.undo):
+        return "troca as ferramentas e as proteções do cérebro"
+    if comando == "promote" and a.into:
+        return f"grava um arquivo em `{a.into}`"
+    if comando == "notify" and (a.channel or "self") != "self":
+        return "envia uma mensagem a outras pessoas"
+    if sub == "update" and (getattr(a, "privacy", None) == "cloud_allowed"
+                            or getattr(a, "execution", None) in ("cloud", "any")):
+        return "libera para a nuvem um item que pode estar preso a esta máquina"
+    return ""
+
+
+def _cosmos(args: list[Palavra]) -> None:
+    """
+    No computador, a CLI roda com a credencial da pessoa e não tem como saber que foi
+    a IA quem chamou: o que é só do dono precisa parar aqui. Quem lê a linha é o
+    parser da própria CLI, para `--app` valer por `--apply`.
+    """
+    import contextlib
+    import io
+
+    from .cli import construir_parser
+    if any(a.divide and ("$" in a or "{" in a) for a in args):
+        raise Negado("`cosmos` com valor sem aspas que só o shell conhece; ponha entre aspas duplas")
+    try:
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            lido = construir_parser().parse_args([str(a) for a in args])
+    except SystemExit:
+        # Ajuda ou erro de uso: a CLI responde. Com algo que o shell ainda troca, a
+        # linha que ela vai receber não é esta.
+        if any(a.aberta or re.search(r"[*?\[]", a) for a in args):
+            raise Negado("`cosmos` com um comando ou opção que só o shell conhece")
+        return
+    if motivo := _so_do_dono(lido):
+        raise SoDoDono(motivo)
+
+
 def _git(args: list[Palavra]) -> None:
     if args[:1] == ["--no-pager"]:
         args = args[1:]
@@ -364,7 +430,7 @@ def _simples(palavras: list[Palavra], raiz: Path | None, repositorio: str) -> No
     if nome.aberta:
         raise Negado("comando que só o shell conhece")
     if CLI.fullmatch(nome):
-        return
+        return _cosmos(args)
     if nome == "git":
         return _git(args)
     if nome == "gh":
@@ -401,17 +467,21 @@ def envia(argv: list[str], powershell: bool = False) -> bool:
         return False
 
 
-def pr_a_mesclar(argv: list[str], repositorio: str = "", powershell: bool = False) -> int | None:
+def a_confirmar(argv: list[str], repositorio: str = "", powershell: bool = False,
+                raiz: Path | None = None) -> PedeConfirmacao | None:
     """
-    O PR que a linha mescla, ou None. O merge vem sozinho na linha: quem confirma
-    precisa saber exatamente ao que está dizendo sim.
+    O que a linha faz e só uma pessoa confirma, ou None. Vem sozinho na linha, depois
+    no máximo de um `cd` para a raiz: quem confirma precisa saber exatamente ao que
+    está dizendo sim.
     """
     try:
         comandos = separar(_linha(argv), powershell)
+        if len(comandos) == 2 and comandos[0][0] == "cd":
+            _simples(comandos.pop(0), raiz, repositorio)
         if len(comandos) == 1:
-            _simples(comandos[0], None, repositorio)
+            _simples(comandos[0], raiz, repositorio)
     except PedeConfirmacao as exc:
-        return int(str(exc))
+        return exc
     except Negado:
         pass
     return None
@@ -456,6 +526,8 @@ def avaliar_comando(argv: list[str], raiz: Path | None = None, repositorio: str 
             _simples(c, raiz, repositorio)
     except Negado as exc:
         return False, f"fora da allowlist: {exc}"
+    except SoDoDono as exc:
+        return False, (f"fora da allowlist: só o proprietário decide, e sozinho na linha: {exc} (§16)")
     except PedeConfirmacao:
         return False, ("fora da allowlist: merge de PR só com a confirmação de uma pessoa, e "
                        "sozinho na linha (§16)")

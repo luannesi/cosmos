@@ -15,7 +15,7 @@ from .ids import agora
 # Formato do cérebro: o número que ele declara em metadata/tooling.yaml. Só muda
 # junto com uma migração em `migracao.py`. Sem o campo, `cosmos upgrade` recusa.
 FORMATO = 2
-TAG = "v0.9.0"          # tag deste toolchain; `cosmos health` a compara com tooling.yaml
+TAG = "v0.10.0"         # tag deste toolchain; `cosmos health` a compara com tooling.yaml
 
 PASTAS = [
     "inbox", "sources", "wiki", "areas", "resources", "projects", "tasks",
@@ -562,6 +562,20 @@ def escrever_agents_md(repo: Path, classe: str, owner: str) -> None:
 # Enforcement na plataforma, hooks vendorizados e automação do hosting          #
 # --------------------------------------------------------------------------- #
 
+def _hook(script: str) -> dict:
+    """
+    Pelo shell, e não por `python`: quem acha o Python de cada sistema é o `hook.sh`.
+    No Windows, é o shell que vem com o Git, e sem Git não há cérebro.
+    """
+    return {"command": f'sh "${{CLAUDE_PROJECT_DIR}}/.claude/hooks/hook.sh" {script}',
+            "shell": "bash"}
+
+
+# O que só o dono decide, pedido também pela plataforma: vale se o hook não rodar.
+SO_DO_DONO = ("resume", "upgrade", "onboarding run", "bootstrap sync", "agent sync", "promote",
+              "automation create", "automation update", "automation promote", "approval",
+              "repo migrate", "inbox connect", "inbox disconnect", "key new", "vault import")
+
 SETTINGS = {
     "$schema": "https://json.schemastore.org/claude-code-settings.json",
     "permissions": {
@@ -597,27 +611,26 @@ SETTINGS = {
             "Bash(git status:*)", "Bash(git log:*)", "Bash(git diff:*)",
             "Bash(git show:*)", "Bash(git fetch:*)",
         ],
+        "ask": [f"Bash({cli} {c}:*)" for c in SO_DO_DONO
+                for cli in ("cosmos", "bin/cosmos", "./bin/cosmos")],
     },
     "hooks": {
         "SessionStart": [{"matcher": "startup|resume|clear", "hooks": [
-            {"type": "command", "command": "python",
-             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/session_start.py"],
+            {"type": "command", **_hook("session_start.py"),
              "timeout": 60, "statusMessage": "montando contexto acervo…"}]}],
-        "PreToolUse": [{"matcher": "Bash|PowerShell|Write|Edit|NotebookEdit", "hooks": [
-            {"type": "command", "command": "python",
-             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.py"],
-             "timeout": 30, "statusMessage": "guard…"}]}],
+        "PreToolUse": [{"matcher": "Bash|PowerShell|Write|Edit|NotebookEdit|mcp__.*", "hooks": [
+            {"type": "command", **_hook("guard.py"),
+             # Sem isto, a proteção que não roda ou demora deixaria o comando passar.
+             "onFailure": "block",
+             "timeout": 40, "statusMessage": "guard…"}]}],
         "PostToolUse": [{"matcher": "Bash", "hooks": [
-            {"type": "command", "command": "python",
-             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/audit_append.py"],
+            {"type": "command", **_hook("audit_append.py"),
              "timeout": 30}]}],
         "Stop": [{"matcher": "*", "hooks": [
-            {"type": "command", "command": "python",
-             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/checkpoint.py"],
+            {"type": "command", **_hook("checkpoint.py"),
              "timeout": 60}]}],
         "SessionEnd": [{"matcher": "*", "hooks": [
-            {"type": "command", "command": "python",
-             "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/session_end.py"],
+            {"type": "command", **_hook("session_end.py"),
              "timeout": 60}]}],
     },
 }
@@ -702,7 +715,7 @@ def _vendorizar_hooks(repo: Path) -> None:
     destino.mkdir(parents=True, exist_ok=True)
     if not origem.is_dir():
         return
-    for h in sorted(origem.glob("*.py")):
+    for h in sorted([*origem.glob("*.py"), *origem.glob("*.sh")]):
         (destino / h.name).write_text(h.read_text(encoding="utf-8"),
                                       encoding="utf-8", newline="\n")
 
