@@ -19,7 +19,9 @@ def quebra(repo, eid: str) -> None:
 
 
 def test_titulo_com_tres_hifens_fica_inteiro(repo, cosmos):
-    nota = cria(cosmos, "note", "create", "--title", TITULO, "--body", "antes\n\n---\n\ndepois")
+    # O texto vai pela entrada: no Windows, o `cosmos.cmd` corta o argumento na primeira linha.
+    nota = cosmos("note", "create", "--title", TITULO, "--body", "-", entrada="antes\n\n---\n\ndepois",
+                  identity=HUMAN, expect_ok=True).json()["id"]
     r = cosmos("note", "show", nota, identity=HUMAN, expect_ok=True).json()
     assert r["frontmatter"]["title"] == TITULO and r["frontmatter"]["status"] == "active"
     assert "antes" in r["body"] and "depois" in r["body"]
