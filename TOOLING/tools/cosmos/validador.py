@@ -11,12 +11,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import areas, assinatura, entidades, gitops, ids, ledger, registros, yamlio
-from .repo import eh_protegido, nuvem_alcanca
+from . import areas, assinatura, campos, entidades, gitops, ids, ledger, registros, yamlio
+from .repo import ErroCosmos, eh_protegido, nuvem_alcanca
 
 RESERVADOS_WIN = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | \
                  {f"LPT{i}" for i in range(1, 10)}
 PROIBIDOS_WIN = set('<>:"|?*')
+
+# Conferidos aqui embaixo, com mensagem e severidade próprias.
+COM_REGRA_AQUI = {"authority", "blocked_reason", "privacy", "times_per_week"}
 
 CONFIG_DIRS = ("runtime/policies", "metadata/policies", "metadata/registries", "metadata")
 
@@ -48,14 +51,52 @@ class Violacao:
             else f"{base} {self.mensagem}"
 
 
+class Historico:
+    """O histórico lido uma vez para todas as regras, e não um processo do Git por commit."""
+
+    def __init__(self, repo: Path):
+        self.repo = repo
+        self.commits = gitops.commits(repo)
+        self._arquivos = gitops.arquivos_por_commit(repo)
+        self._ledger_cresceu = gitops.so_acrescentou(repo, "audit/events.jsonl")
+
+    def tocados(self, commit: dict) -> list[str]:
+        return self._arquivos.get(commit["hash"], [])
+
+    def protegidos(self, commit: dict) -> list[str]:
+        """Os protected paths do commit, fora o ledger que só cresceu."""
+        return [rel for rel in self.tocados(commit)
+                if eh_protegido(rel) and not self._crescimento_do_ledger(commit["hash"], rel)]
+
+    def _crescimento_do_ledger(self, sha: str, rel: str) -> bool:
+        """
+        `audit/events.jsonl` está em protected paths, mas cresce por todo executor.
+
+        O que o caminho de escrita recusa (`_recusar_protegidos`) é REESCRITA, não
+        crescimento, e aqui vale a mesma exceção: exigir assinatura humana para cada
+        linha tornaria o ledger inescrevível por quem o alimenta. Só cresceu quando o
+        arquivo do commit anterior é prefixo do arquivo neste.
+        """
+        if rel != "audit/events.jsonl":
+            return False
+        if sha in self._ledger_cresceu:
+            return True
+        atual = gitops.git(self.repo, "show", f"{sha}:{rel}")
+        if atual.returncode != 0:
+            return False
+        anterior = gitops.git(self.repo, "show", f"{sha}^:{rel}")
+        return atual.stdout.startswith(anterior.stdout if anterior.returncode == 0 else "")
+
+
 def validar(repo: Path) -> list[Violacao]:
+    historico = Historico(repo)
     v: list[Violacao] = []
     v += _sistema_de_arquivos(repo)
     v += _entidades(repo)
     v += _configs(repo)
-    v += _identidade(repo)
-    v += _assinatura(repo)
-    v += _auditoria(repo)
+    v += _identidade(repo, historico)
+    v += _assinatura(repo, historico)
+    v += _auditoria(repo, historico)
     v += _marcadores(repo)
     return v
 
@@ -71,9 +112,7 @@ def _sistema_de_arquivos(repo: Path) -> list[Violacao]:
         info, _, rel = linha.partition("\t")
         if info.startswith(("i/crlf", "i/mixed")):
             crlf.add(rel)
-    for p in repo.rglob("*"):
-        if ".git" in p.parts or not p.is_file():
-            continue
+    for p in gitops.arquivos(repo):
         rel = p.relative_to(repo).as_posix()
         if len(rel) > 200:
             v.append(Violacao("syntax", "caminho acima de 200 caracteres", rel))
@@ -95,7 +134,10 @@ def _entidades(repo: Path) -> list[Violacao]:
     v = []
     vistos: dict[str, str] = {}
     mapa = areas.mapa(repo)
-    for path in entidades.todas(repo):
+    caminhos = entidades.todas(repo)
+    existentes = {ids.id_do_nome(p.name) for p in caminhos}
+    na_nuvem = nuvem_alcanca(repo)
+    for path in caminhos:
         rel = path.relative_to(repo).as_posix()
         try:
             fm, corpo = yamlio.ler(path)
@@ -133,7 +175,7 @@ def _entidades(repo: Path) -> list[Violacao]:
             if fm.get("execution") in ("cloud", "any"):
                 v.append(Violacao("privacy", "§8.3: `local_only` com `execution` "
                                              "incompatível", rel))
-            if nuvem_alcanca(repo):
+            if na_nuvem:
                 v.append(Violacao("privacy", "§4.1: `local_only` em repositório "
                                              "alcançável pela nuvem", rel))
 
@@ -154,18 +196,27 @@ def _entidades(repo: Path) -> list[Violacao]:
                 v.append(Violacao("schema", f"§7.6: predicado `{r.get('predicate')}` "
                                             "fora do vocabulário", rel))
             alvo = r.get("target")
-            if alvo and not entidades.achar(repo, str(alvo)):
+            if alvo and str(alvo) not in existentes:
                 v.append(Violacao("reference", f"§7.6: `{alvo}` não existe", rel))
 
         for slug in mapa.de(fm):
             if slug not in mapa.estados:
                 v.append(Violacao("reference", f"§9.2: a área `{slug}` não existe", rel,
                                   severidade="aviso"))
+        for campo, valor in fm.items():
+            if certo := campos.pretendido(str(fm.get("type")), str(campo)):
+                v.append(Violacao("schema", f"§7.8: `{campo}` não é um campo; seria `{certo}`?", rel,
+                                  severidade="aviso"))
+            elif campo not in COM_REGRA_AQUI:
+                try:
+                    campos.conferir(str(fm.get("type")), campo, valor)
+                except ErroCosmos as exc:
+                    v.append(Violacao("schema", f"§7.8: {exc}", rel, severidade="aviso"))
         if fm.get("type") == "habit" and registros.meta(fm) != fm.get("times_per_week"):
             v.append(Violacao("schema", "§7.3.2: `times_per_week` é um número de 1 a 7", rel))
 
         if fm.get("type") == "note":
-            v += _nota(repo, fm, corpo, rel)
+            v += _nota(existentes, fm, corpo, rel)
 
         for ref in (fm.get("provenance") or {}).get("source_refs") or []:
             if str(ref).startswith("episodic:"):
@@ -174,12 +225,12 @@ def _entidades(repo: Path) -> list[Violacao]:
     return v
 
 
-def _nota(repo: Path, fm: dict, corpo: str, rel: str) -> list[Violacao]:
+def _nota(existentes: set, fm: dict, corpo: str, rel: str) -> list[Violacao]:
     """Nota evergreen (NTE): links resolvem; `canonical` exige corpo e ao menos um link."""
     v = []
     links = ids.links_do_corpo(corpo)
     for alvo in links:
-        if not entidades.achar(repo, alvo):
+        if alvo not in existentes:
             v.append(Violacao("reference", f"NTE: link `[[{alvo}]]` não existe", rel))
     if fm.get("authority") == "canonical":
         if not corpo.strip():
@@ -250,7 +301,7 @@ def _valida_minimo(dados, esquema, rel) -> list[Violacao]:
     return v
 
 
-def _identidade(repo: Path) -> list[Violacao]:
+def _identidade(repo: Path, historico: Historico) -> list[Violacao]:
     """
     §17.1 — atribuição, não autorização.
 
@@ -264,7 +315,7 @@ def _identidade(repo: Path) -> list[Violacao]:
     por_email = {str(e.get("git_identity", "")).lower(): e
                  for e in reg.get("executors", [])}
 
-    for c in gitops.commits(repo):
+    for c in historico.commits:
         entrada = por_email.get(c["email"])
         trailers = c["trailers"]
         ator = trailers.get("Actor", "")
@@ -287,12 +338,9 @@ def _identidade(repo: Path) -> list[Violacao]:
                                            "não governado (aviso)",
                               severidade="aviso"))
         if ator.startswith("agent:"):
-            tocados = gitops.arquivos_do_commit(repo, c["hash"])
-            for rel in tocados:
-                # A CLI acrescenta ao ledger em toda escrita do agente.
-                if eh_protegido(rel) and not _crescimento_do_ledger(repo, c, rel):
-                    v.append(Violacao("policy", f"commit {curto}: ator `{ator}` tocou "
-                                                f"protected path `{rel}` (§4.1)"))
+            for rel in historico.protegidos(c):
+                v.append(Violacao("policy", f"commit {curto}: ator `{ator}` tocou "
+                                            f"protected path `{rel}` (§4.1)"))
         if ator.startswith("human:") and not humano:
             v.append(Violacao("integrity", f"commit {curto}: credencial de executor "
                                            f"declarando ator humano `{ator}`",
@@ -300,7 +348,7 @@ def _identidade(repo: Path) -> list[Violacao]:
     return v
 
 
-def _assinatura(repo: Path) -> list[Violacao]:
+def _assinatura(repo: Path, historico: Historico) -> list[Violacao]:
     """
     §17.6 — a raiz de confiança.
 
@@ -335,7 +383,7 @@ def _assinatura(repo: Path) -> list[Violacao]:
 
     em_vigor = assinatura.commits_apos(repo, desde)
 
-    for c in gitops.commits(repo):
+    for c in historico.commits:
         curto = c["hash"][:8]
         if em_vigor is not None and c["hash"] not in em_vigor:
             # Commits anteriores ao registro da primeira chave humana não
@@ -343,9 +391,7 @@ def _assinatura(repo: Path) -> list[Violacao]:
             # que cria o próprio allowed_signers. Exigir assinatura deles seria
             # exigir que o sistema existisse antes de ser criado.
             continue
-        tocados = gitops.arquivos_do_commit(repo, c["hash"])
-        protegidos = [r for r in tocados
-                      if eh_protegido(r) and not _crescimento_do_ledger(repo, c, r)]
+        protegidos = historico.protegidos(c)
         if not protegidos:
             continue
         ver = assinatura.verificar_commit(repo, c["hash"])
@@ -363,30 +409,6 @@ def _assinatura(repo: Path) -> list[Violacao]:
 
     v += _allowed_signers_apagado(repo)
     return v
-
-
-def _crescimento_do_ledger(repo: Path, commit: dict, rel: str) -> bool:
-    """
-    `audit/events.jsonl` está em protected paths, mas cresce por todo executor.
-
-    A exceção já existia no caminho de escrita (`_recusar_protegidos`): o que
-    se proíbe ali é REESCRITA, não crescimento. A regra de assinatura precisa
-    da mesma exceção, e por pouco não passou sem ela — exigir assinatura
-    humana para cada linha de auditoria tornaria o ledger inescrevível por
-    quem o alimenta, que é o oposto do que §17.1 quer.
-
-    Verificação: o arquivo no commit anterior é prefixo do arquivo neste
-    commit. Se for, só cresceu.
-    """
-    if rel != "audit/events.jsonl":
-        return False
-    sha = commit["hash"]
-    atual = gitops.git(repo, "show", f"{sha}:{rel}")
-    if atual.returncode != 0:
-        return False
-    anterior = gitops.git(repo, "show", f"{sha}^:{rel}")
-    antes = anterior.stdout if anterior.returncode == 0 else ""
-    return atual.stdout.startswith(antes)
 
 
 def _allowed_signers_apagado(repo: Path) -> list[Violacao]:
@@ -419,7 +441,7 @@ def _allowed_signers_apagado(repo: Path) -> list[Violacao]:
     return []
 
 
-def _auditoria(repo: Path) -> list[Violacao]:
+def _auditoria(repo: Path, historico: Historico) -> list[Violacao]:
     """§17.1: toda alteração de entidade tem EVT correspondente."""
     v = []
     evts = ledger.ler(repo)
@@ -439,7 +461,7 @@ def _auditoria(repo: Path) -> list[Violacao]:
     humanos = {str(e.get("git_identity", "")).lower()
                for e in reg.get("executors", []) if e.get("kind") == "human"}
 
-    for c in gitops.commits(repo):
+    for c in historico.commits:
         # Integração §11: edição manual por HUMANO é aceita e reconciliada;
         # toda escrita de entidade por EXECUTOR passa pelo CLI. A exigência de
         # EVT é sobre executores — exigi-la do humano tornaria o repositório
@@ -448,7 +470,7 @@ def _auditoria(repo: Path) -> list[Violacao]:
             continue
         # Por entidade, não por arquivo: renomear lista o nome antigo e o novo.
         for stem in sorted({ids.id_do_nome(Path(rel).name)
-                            for rel in gitops.arquivos_do_commit(repo, c["hash"])} - {None}):
+                            for rel in historico.tocados(c)} - {None}):
             if stem not in conhecidos:
                 v.append(Violacao("integrity", f"commit {c['hash'][:8]} altera `{stem}` "
                                                "sem EVT correspondente no ledger (§17.1)"))
@@ -470,9 +492,7 @@ def _auditoria(repo: Path) -> list[Violacao]:
 
 def _marcadores(repo: Path) -> list[Violacao]:
     v = []
-    for p in repo.rglob("*.md"):
-        if ".git" in p.parts:
-            continue
+    for p in gitops.arquivos(repo, ".md"):
         texto = p.read_text(encoding="utf-8", errors="replace")
         if "<<<<<<<" in texto or ">>>>>>>" in texto:
             v.append(Violacao("integrity", "marcador de conflito no arquivo",

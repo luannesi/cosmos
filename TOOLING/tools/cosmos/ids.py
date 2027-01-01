@@ -39,7 +39,7 @@ PASTAS = {
 BLOCKED_REASONS = {
     "missing_checkpoint", "checkpoint_conflict", "no_local_worker",
     "no_model_capacity", "approval_rejected", "approval_expired",
-    "dependency_failed", "entity_conflict", "quota_exceeded", "manual",
+    "dependency", "dependency_failed", "entity_conflict", "quota_exceeded", "manual",
 }
 
 # §7.7 — situações que cada tipo aceita; a primeira é a de quem acaba de nascer.

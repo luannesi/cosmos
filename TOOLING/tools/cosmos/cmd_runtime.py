@@ -12,7 +12,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from . import (assinatura, entidades, gateway, gitops, guarda, ids, ledger, notificacao, risco,
+from . import (assinatura, entidades, gateway, gitops, guarda, ids, ledger, notificacao, operacao, risco,
                saude, workflows, yamlio)
 from .cmd_acervo import commit, impede_envio
 from .migracao import suportado
@@ -53,14 +53,6 @@ def _ator(ident: Identidade) -> str:
         return ident.pretendido or "desconhecido"
 
 
-def _comitar(repo: Path, ident: Identidade, mensagem: str) -> None:
-    try:
-        commit(repo, ident, mensagem)
-    except ErroCosmos:
-        gitops.git(repo, "add", "-A")
-        gitops.git(repo, "commit", "-q", "-m", mensagem)
-
-
 # --------------------------------------------------------------------------- #
 # toolchain: drift rebaixa autonomia, não a interrompe (§31)                    #
 # --------------------------------------------------------------------------- #
@@ -79,19 +71,25 @@ def aplicar_drift(repo: Path, ident: Identidade) -> dict:
     estado = estado_toolchain(repo)
     if estado["status"] == "ok":
         return estado
-    mudou = False
-    for p, fm, corpo in entidades.legiveis(repo, sorted((repo / "runtime" / "automations").glob("AUT-*.md"))):
+    with operacao.Operacao(repo):
+        _rebaixar_por_drift(repo, ident, estado)
+    return estado
+
+
+def _rebaixar_por_drift(repo: Path, ident: Identidade, estado: dict) -> None:
+    mudou = []
+    for p, fm, corpo in entidades.legiveis(
+            repo, sorted((repo / "runtime" / "automations").glob("AUT-*.md"))):
         if fm.get("mode") not in ("propose", "shadow"):
             fm["mode"] = "propose"
             fm["updated_at"] = ids.agora()
             yamlio.escrever(p, fm, corpo)
-            mudou = True
+            mudou.append(p.relative_to(repo).as_posix())
     if mudou:
         evt(repo, ident, action="toolchain.drift", risk_class="A1", level="warning",
             summary=f"toolchain {estado['status']}: executando "
                     f"{estado.get('running_tag')}, declarado {estado.get('vendored_tag')}")
-        _comitar(repo, ident, "rebaixa automações por drift de toolchain")
-    return estado
+        commit(repo, ident, "rebaixa automações por drift de toolchain", freio=mudou)
 
 
 # --------------------------------------------------------------------------- #
@@ -150,7 +148,7 @@ def cmd_agent_run(repo: Path, ident: Identidade, args) -> None:
         evt(repo, ident, action="guard.deny" if not permitido else "guard.allow",
             risk_class="A1", level="warning" if not permitido else "info",
             summary=f"{args.agente}: {guarda.resumo(argv)}")
-        _comitar(repo, ident, "registra tentativa do loop do worker")
+        commit(repo, ident, "registra tentativa do loop do worker")
         if not permitido:
             raise ErroCosmos(f"loop do worker negou: {motivo}", "policy")
         saida({"agent": args.agente, "attempt": args.attempt, "allowed": True})
@@ -240,22 +238,24 @@ def cmd_quota_status(repo: Path, ident: Identidade, args) -> None:
                  and not str(e.get("actor", "")).startswith("human:"))
     excedida = usadas >= maximo
     if excedida and quotas.get("on_exceeded") == "degrade_to_propose":
-        _rebaixar_automacoes(repo, ident, "quota")
+        with operacao.Operacao(repo):
+            _rebaixar_automacoes(repo, ident, "quota")
     saida({"used": usadas, "max": maximo, "exceeded": excedida,
            "on_exceeded": quotas.get("on_exceeded")})
 
 
 def _rebaixar_automacoes(repo: Path, ident: Identidade, motivo: str) -> None:
-    mudou = False
-    for p, fm, corpo in entidades.legiveis(repo, sorted((repo / "runtime" / "automations").glob("AUT-*.md"))):
+    mudou = []
+    for p, fm, corpo in entidades.legiveis(
+            repo, sorted((repo / "runtime" / "automations").glob("AUT-*.md"))):
         if fm.get("mode") != "propose":
             fm["mode"] = "propose"
             yamlio.escrever(p, fm, corpo)
-            mudou = True
+            mudou.append(p.relative_to(repo).as_posix())
     evt(repo, ident, action=f"{motivo}.degrade", risk_class="A1", level="warning",
         summary=f"automações rebaixadas a propose por {motivo}")
     if mudou:
-        _comitar(repo, ident, f"rebaixa automações: {motivo}")
+        commit(repo, ident, f"rebaixa automações: {motivo}", freio=mudou)
 
 
 # --------------------------------------------------------------------------- #
@@ -331,13 +331,13 @@ def cmd_task_claim(repo: Path, ident: Identidade, args) -> None:
 
     evt(repo, ident, action="run.create", entity_id=run["id"], risk_class="A1")
     evt(repo, ident, action="task.claim", entity_id=args.id, risk_class="A1")
-    _comitar(repo, ident, f"claim {args.id} → {run['id']}")
+    antes = gitops.head(repo)
+    commit(repo, ident, f"claim {args.id} → {run['id']}")
 
     if gitops.git(repo, "remote").stdout.strip():
         push = gitops.git(repo, "push", "-q", "origin", "HEAD")
         if push.returncode != 0:
-            ramo = gitops.git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-            gitops.git(repo, "reset", "-q", "--hard", f"origin/{ramo}")
+            operacao.ativa(repo).descartar_commit(antes)
             raise ErroCosmos(
                 "§11: o claim perdeu a corrida — commit descartado, sem rebase e "
                 "sem merge, e a fila é reavaliada", "policy")
@@ -361,7 +361,7 @@ def cmd_task_release(repo: Path, ident: Identidade, args) -> None:
     fm["status"] = "todo"
     yamlio.escrever(path, fm, corpo)
     evt(repo, ident, action="task.release", entity_id=args.id, risk_class="A1")
-    _comitar(repo, ident, f"release {args.id}")
+    commit(repo, ident, f"release {args.id}")
     saida({"task_id": args.id, "released": True})
 
 
@@ -381,7 +381,7 @@ def cmd_run_checkpoint(repo: Path, ident: Identidade, args) -> None:
     fm["updated_at"] = ids.agora()
     yamlio.escrever(path, fm, corpo)
     evt(repo, ident, action="run.checkpoint", entity_id=args.id, risk_class="A1")
-    _comitar(repo, ident, f"checkpoint {args.id} {args.step or ''}")
+    commit(repo, ident, f"checkpoint {args.id} {args.step or ''}")
     saida({"run_id": args.id, "checkpoint": fm["checkpoint"]})
 
 
@@ -398,7 +398,7 @@ def cmd_run_abandon(repo: Path, ident: Identidade, args) -> None:
         tfm["status"] = "todo"
         yamlio.escrever(tp, tfm, tcorpo)
     evt(repo, ident, action="run.abandon", entity_id=args.id, risk_class="A1")
-    _comitar(repo, ident, f"abandona {args.id}")
+    commit(repo, ident, f"abandona {args.id}")
     saida({"run_id": args.id, "status": "abandoned"})
 
 
@@ -415,7 +415,7 @@ def cmd_run_resume(repo: Path, ident: Identidade, args) -> None:
             tfm["status"] = "blocked"
             tfm["blocked_reason"] = "missing_checkpoint"
             yamlio.escrever(tp, tfm, tcorpo)
-            _comitar(repo, ident, f"bloqueia {tarefa}: checkpoint incompleto")
+            commit(repo, ident, f"bloqueia {tarefa}: checkpoint incompleto")
         raise ErroCosmos(
             f"§7.4: checkpoint de `{args.id}` sem {', '.join(faltando)} — a tarefa "
             "fica `blocked(missing_checkpoint)` em vez de alguém adivinhar onde parou",
@@ -431,7 +431,7 @@ def cmd_run_resume(repo: Path, ident: Identidade, args) -> None:
     fm["status"] = "running"
     yamlio.escrever(path, fm, corpo)
     evt(repo, ident, action="run.resume", entity_id=args.id, risk_class="A1")
-    _comitar(repo, ident, f"retoma {args.id}")
+    commit(repo, ident, f"retoma {args.id}")
     saida({"run_id": args.id, "resumed_from": cp.get("step")})
 
 
@@ -452,7 +452,7 @@ def cmd_run_act(repo: Path, ident: Identidade, args) -> None:
         if motivo:
             evt(repo, ident, action="permission.deny", risk_class="A2", level="warning",
                 entity_id=run_id, summary=motivo)
-            _comitar(repo, ident, "registra negação de permissão")
+            commit(repo, ident, "registra negação de permissão")
             raise ErroCosmos(motivo, "policy")
 
     r = risco.avaliar(tool=ferramenta, resource=recurso, action=args.action or "")
@@ -460,7 +460,7 @@ def cmd_run_act(repo: Path, ident: Identidade, args) -> None:
 
     if ferramenta == "tool.episodic.read":
         evt(repo, ident, action="episodic.read", risk_class="A0", entity_id=run_id)
-        _comitar(repo, ident, "lê camada episódica")
+        commit(repo, ident, "lê camada episódica")
         saida({"run_id": run_id, "status": "ok", "risk_class": "A0"})
         return
 
@@ -482,14 +482,14 @@ def cmd_run_act(repo: Path, ident: Identidade, args) -> None:
             yamlio.escrever(path, fm, corpo)
         evt(repo, ident, action="run.act.awaiting", risk_class=classe,
             entity_id=run_id, approval_id=apv)
-        _comitar(repo, ident, f"aguarda aprovação {apv}")
+        commit(repo, ident, f"aguarda aprovação {apv}")
         saida({"run_id": run_id, "status": "awaiting_approval",
                "approval_id": apv, "risk_class": classe})
         return
 
     evt(repo, ident, action=args.action or "run.act", risk_class=classe,
         entity_id=run_id, policy="autonomy_ceiling" if classe >= "A2" else "")
-    _comitar(repo, ident, f"ação {args.action or ''} em {run_id}")
+    commit(repo, ident, f"ação {args.action or ''} em {run_id}")
     saida({"run_id": run_id, "status": "ok", "risk_class": classe})
 
 
@@ -668,7 +668,7 @@ def cmd_approval(repo: Path, ident: Identidade, args) -> None:
         yamlio.escrever(path, fm, corpo)
         evt(repo, ident, action=f"approval.{args.sub}", entity_id=args.id,
             risk_class="A2", approval_id=args.id)
-        _comitar(repo, ident, f"{args.sub} {args.id}")
+        commit(repo, ident, f"{args.sub} {args.id}")
         # o SHA é gravado DEPOIS do commit, e por isso aponta para o commit
         # anterior a este registro — é o commit que carregou a decisão. Quem
         # verifica usa `_commit_que_decidiu` como fonte independente do campo,
@@ -720,7 +720,7 @@ def cmd_delegate(repo: Path, ident: Identidade, args) -> None:
     yamlio.escrever(repo / "runtime" / "handoffs" / f"{hnd['id']}.md", hnd, "")
 
     evt(repo, ident, action="delegate", entity_id=hnd["id"], risk_class="A1")
-    _comitar(repo, ident, f"delega {args.task} → {args.to}")
+    commit(repo, ident, f"delega {args.task} → {args.to}")
     saida({"handoff_id": hnd["id"], "task_id": sub["id"], "to": args.to,
            "inherited_ceiling": teto})
 
@@ -729,7 +729,7 @@ def cmd_handoff_close(repo: Path, ident: Identidade, args) -> None:
     path, fm, corpo = entidades.carregar(repo, args.id)
     fm["status"] = "closed"
     yamlio.escrever(path, fm, corpo)
-    _comitar(repo, ident, f"fecha {args.id}")
+    commit(repo, ident, f"fecha {args.id}")
     saida({"handoff_id": args.id, "status": "closed"})
 
 
@@ -757,7 +757,7 @@ def cmd_automation(repo: Path, ident: Identidade, args) -> None:
         destino.write_text(json.dumps(sorted(itens, key=lambda i: i["id"]),
                                       ensure_ascii=False, indent=2, sort_keys=True) + "\n",
                            encoding="utf-8", newline="\n")
-        _comitar(repo, ident, "sincroniza view de automações")
+        commit(repo, ident, "sincroniza view de automações")
         saida({"synced": len(itens), "view": "indexes/automations.json"})
         return
 
@@ -775,7 +775,7 @@ def cmd_automation(repo: Path, ident: Identidade, args) -> None:
     yamlio.escrever(path, fm, corpo)
     evt(repo, ident, action=f"automation.{args.sub}", entity_id=args.id, risk_class="A2",
         policy="maturity_ladder")
-    _comitar(repo, ident, f"{args.sub} {args.id} → {fm['mode']}")
+    commit(repo, ident, f"{args.sub} {args.id} → {fm['mode']}")
     saida({"id": args.id, "mode": fm["mode"]})
 
 
@@ -797,7 +797,7 @@ def cmd_trigger(repo: Path, ident: Identidade, args) -> None:
         if modo == "shadow":
             evt(repo, ident, action="trigger.shadow", entity_id=args.id,
                 risk_class="A0", summary=f"shadow: registraria {wf}")
-            _comitar(repo, ident, f"shadow de {args.id}")
+            commit(repo, ident, f"shadow de {args.id}")
             saida({"fired": args.id, "mode": modo, "executed": False,
                    "note": "em `shadow` a automação registra o que faria e não faz"})
             return
@@ -815,7 +815,7 @@ def cmd_trigger(repo: Path, ident: Identidade, args) -> None:
         evt(repo, ident, action="trigger.fire", entity_id=args.id, risk_class="A2",
             policy="maturity_ladder",
             summary=f"modo {modo}" + (f", workflow {wf}" if wf else ""))
-        _comitar(repo, ident, f"dispara {args.id}")
+        commit(repo, ident, f"dispara {args.id}")
         saida({"fired": args.id, "mode": modo, "executed": not proposta,
                "workflow": wf or None,
                "note": "em `propose` a automação propõe e espera decisão"
@@ -871,7 +871,7 @@ def cmd_trigger(repo: Path, ident: Identidade, args) -> None:
                 level="warning", summary=fm["blocked_reason"])
 
     if mudou:
-        _comitar(repo, ident, f"scan: {len(mudou)} itens atualizados")
+        commit(repo, ident, f"scan: {len(mudou)} itens atualizados")
     saida({"scanned": True, "changed": mudou, "toolchain": estado["status"]})
 
 
@@ -1058,7 +1058,7 @@ def cmd_workflow(repo: Path, ident: Identidade, args) -> None:
         cp.setdefault("resume_hint", "retomar do primeiro passo não concluído")
         cp.setdefault("version_hash", gitops.head(repo)[:12])
         yamlio.escrever(path, fm, corpo)
-        _comitar(repo, ident, f"workflow {args.nome} em {run_id}")
+        commit(repo, ident, f"workflow {args.nome} em {run_id}")
     saida(resultado)
 
 
@@ -1072,7 +1072,7 @@ def cmd_notify(repo: Path, ident: Identidade, args) -> None:
                                f"notificar {canal}")
         evt(repo, ident, action="notify.awaiting", risk_class=r["risk_class"],
             approval_id=apv)
-        _comitar(repo, ident, f"aguarda aprovação para notificar {canal}")
+        commit(repo, ident, f"aguarda aprovação para notificar {canal}")
         saida({"status": "awaiting_approval", "approval_id": apv,
                "risk_class": r["risk_class"]})
         return
@@ -1080,7 +1080,7 @@ def cmd_notify(repo: Path, ident: Identidade, args) -> None:
                                   ator=_ator(ident), entidade=args.entity or "")
     evt(repo, ident, action="notify.send", risk_class=r["risk_class"],
         entity_id=args.entity or "", policy="allowed_channels")
-    _comitar(repo, ident, f"notifica {canal}")
+    commit(repo, ident, f"notifica {canal}")
     saida(registro)
 
 
@@ -1103,9 +1103,10 @@ def cmd_model_call(repo: Path, ident: Identidade, args) -> None:
         resp = gateway.chamar(modelo, args.prompt or "", dry_run=bool(args.dry_run))
     except gateway.ErroGateway as exc:
         raise ErroCosmos(str(exc), "policy")
-    evt(repo, ident, action="model.call", risk_class="A1",
-        summary=f"{resp.modelo} {resp.tokens_entrada}+{resp.tokens_saida} tokens")
-    _comitar(repo, ident, f"chamada de modelo {resp.modelo}")
+    with operacao.Operacao(repo):       # só agora: a chamada pode levar minutos
+        evt(repo, ident, action="model.call", risk_class="A1",
+            summary=f"{resp.modelo} {resp.tokens_entrada}+{resp.tokens_saida} tokens")
+        commit(repo, ident, f"chamada de modelo {resp.modelo}")
     saida({**rota, **resp.dict()})
 
 
@@ -1144,7 +1145,7 @@ def cmd_session(repo: Path, ident: Identidade, args) -> None:
     if marcador.exists():
         marcador.unlink()
     evt(repo, ident, action="session.close", entity_id=ses["id"], risk_class="A1")
-    _comitar(repo, ident, f"fecha sessão {ses['id']}")
+    commit(repo, ident, f"fecha sessão {ses['id']}")
     saida({"session": "closed", "persisted": True, "id": ses["id"],
            "open_handoffs": abertos})
 

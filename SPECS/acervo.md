@@ -135,7 +135,7 @@ cosmos-<classe>/
 ├── archive/
 ├── metadata/
 │   ├── repo.yaml
-│   ├── schemas/           # JSON Schema por tipo
+│   ├── schemas/           # JSON Schema de cada configuração; os campos dos itens estão em §7.8
 │   ├── registries/        # registries YAML (tipos, prefixos, estados)
 │   └── policies/          # PROTEGIDO — só humano escreve
 ├── runtime/                 # estado operacional do runtime (§7.4)
@@ -487,6 +487,27 @@ A CLI **MUST** recusar outro valor e dizer quais existem: um valor inventado dei
 
 `done`, `completed`, `cancelled` e `archived` tiram o item das pendências: ele sai das listagens e dos números de projeto e de área.
 
+### 7.8 Campos e valores
+
+Um valor que ninguém entende some das listas, do painel e do resumo do dia sem aviso. Por isso a CLI **MUST** recusar, dizendo o que vale:
+
+| Campo | Aceita |
+|---|---|
+| `due_date`, `start_date`, `target_date`, `date`, `valid_from`, `valid_to`, `expires_at` | data ISO (`AAAA-MM-DD`, com hora opcional) |
+| `priority` | `critical`, `high`, `normal`, `low`; `medium` é gravado como `normal` |
+| `execution` | `any`, `cloud`, `local` |
+| `health` | `green`, `yellow`, `red` |
+| `probability`; `impact` | `low`, `medium`, `high`; em `impact`, também `critical` |
+| `autonomy` | `manual`, `assisted`, `proactive`, `autonomous` |
+| `risk_hint`, `max_risk`, `risk_class` | `A0` a `A4` |
+| `blocked_reason` | §8.3 |
+| `relation` | §8.4 |
+| `times_per_week` | 1 a 7 |
+
+Vazio limpa o campo. `status` está em §7.7 e `authority` em §6.
+
+**Nome de campo.** Um nome parecido com um campo do tipo (`due`, `prazo`, `prioridade`, `due_dat`) **MUST** ser recusado com o nome certo. Outro nome é da pessoa: fica gravado (§7.5), com aviso na primeira vez. Em arquivo editado à mão, as duas coisas são aviso do validador.
+
 ## 8. PMMS — Project Management Markdown Schema
 
 PMMS é o contrato canônico de gerenciamento de projetos. Todos os exemplos são o **frontmatter** de um arquivo `.md`.
@@ -536,7 +557,7 @@ type: task
 schema_version: "1.0"
 title: ""
 status: backlog | todo | ready | in_progress | blocked | review | done | cancelled
-priority: low | medium | high | critical
+priority: low | normal | high | critical
 project_id: ""
 area_id: ""
 milestone_id: ""
@@ -855,8 +876,12 @@ context:
   warnings: []
   untrusted: []        # trechos external_source, marcados
   episodic: []         # registros da camada episódica (§4.2), sempre separados
+  agenda: {}           # só sem recorte: tarefas vencidas e de hoje, decisões e aprovações em aberto, total do inbox
+  omitted: {}          # quantos itens de cada lista não couberam no orçamento
 provenance: []
 ```
+
+Sem `--task` nem `--source`, as listas vão dos itens mudados por último para os mais antigos até o orçamento (`--budget`, 8.000 tokens por padrão), e `omitted` diz quantos ficaram de fora. Trecho externo ocupa no máximo um décimo. "Hoje" é no fuso da pessoa.
 
 Regras: priorizar autoridade (§6, incluindo o campo `authority` de §7.1); preservar conflitos; respeitar orçamento; evitar duplicação; registrar fontes; nunca fabricar evidência; nunca misturar conteúdo de repositórios com `privacy_class` diferente; resolver vigência por `as_of` (§15).
 
@@ -871,6 +896,8 @@ Duas exclusões são normativas. Entidade com `authority: do-not-answer-from` **
 ```json
 {"event_id":"EVT-20260918-H4KDJ8","ts":"2026-09-18T12:00:00Z","actor":"agent:planner","surface":"cloud:claude-code","action":"update","entity_id":"TSK-20260918-K7Q2MX","run_id":"RUN-...","risk_class":"A1","policy":"default","approval_id":"","commit":"abc1234","summary":""}
 ```
+
+**Uma gravação por vez, inteira ou nenhuma.** O comando que grava **MUST** levar ao commit só o que ele mudou: o que a pessoa tinha pendente na pasta, como uma nota aberta no editor, continua pendente. Se o item que ele muda já tinha edição pendente, ela vai junto, porque o arquivo é um só. Se a gravação for recusada ou falhar, a pasta **MUST** voltar a como estava, e nenhum caminho alternativo grava no lugar. Dois comandos ao mesmo tempo esperam a vez (`.git/cosmos.lock`, até 60 segundos). `cosmos commit` e `cosmos sync` levam tudo o que está pendente: é para isso que existem.
 
 **Decisões do `guard`.** Cada comando de um agente gera um evento, e um commit para cada um encheria o histórico de ruído. O adapter **MAY** guardá-los fora da pasta de trabalho, dentro do `.git`, até o próximo commit do adapter ou o próximo `cosmos sync`, que **MUST** levá-los ao ledger. Quem lê o ledger pela CLI vê também os que esperam. Agente **MUST NOT** escrever em `.git/`.
 
@@ -936,7 +963,7 @@ Como cada entidade é um arquivo próprio com ID único, conflitos só ocorrem e
 
 | Ordem | Situação | Regra | Onde |
 |---|---|---|---|
-| 1 | Commit de **claim** rejeitado (non-fast-forward) | descartar o claim (`reset --hard`), **nunca** rebase/merge; reavaliar a fila | Runtime §11 |
+| 1 | Commit de **claim** rejeitado (non-fast-forward) | descartar só o commit do claim, **nunca** rebase/merge; o que ainda não foi publicado e o que está pendente ficam; reavaliar a fila | Runtime §11 |
 | 2 | `RUN.checkpoint` divergente (`version_hash` local ≠ remoto) | **nunca** last-write-wins; `cosmos run merge` exibe diff e exige decisão explícita | §7.4, §21 |
 | 3 | `audit/events.jsonl` | `merge=union` (linhas independentes, ordem por `ts`) | §17.1 |
 | 4 | Views derivadas (`indexes/`, `graph/`) | nunca mescladas — regeneradas pelo `views_builder` | §19 |
@@ -1096,7 +1123,7 @@ cosmos run merge|reset|repair <RUN-id>       # §17.3 ordem 2; repair e reset s�
 cosmos conflict list | resolve <id> --keep <lado>   # §17.3 ordem 6; limpa `conflicts`
 cosmos inbox add                             # ingestão externa: nasce external_source (§14.1)
 cosmos inbox connect <app> <url> [--since <data>] | disconnect <app> | pull   # capturas de outros apps (§14.2)
-cosmos context --agent|--task|--source|--executor [--as-of <data>]
+cosmos context --agent|--task|--source|--executor [--as-of <data>] [--budget <tokens>]
 cosmos search "q" [--as-of <data>] | index rebuild
 cosmos graph build | neighbors <id> [--predicate] | path <a> <b> | subtree <id> [--depth]
 cosmos area create <slug> | sync [<slug>] | show <slug> | list | archive <slug> | unarchive <slug>
