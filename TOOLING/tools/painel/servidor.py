@@ -5,8 +5,8 @@ Escuta só em 127.0.0.1. Pedido com `Host` ou `Origin` de fora é recusado, porq
 um site aberto no mesmo navegador consegue chamar portas locais. A página só
 recebe identificadores: quem resolve o caminho do arquivo é o servidor.
 
-A única escrita é a captura, e ela passa por `cosmos inbox add`, com o mesmo
-ledger e o mesmo commit de qualquer outra.
+Toda gravação passa pela CLI do cérebro (`escrita.py`): a página só escolhe entre
+ações com nome, e nunca monta um comando.
 """
 from __future__ import annotations
 
@@ -20,13 +20,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .escrita import Escritor, Recusa, acervo
 from .leitura import Leitor
 
 PORTA = 5220
 TENTATIVAS = 10
 MAX_TEXTO = 20_000
 PAGINA = Path(__file__).resolve().parent / "pagina"
-acervo = Path(__file__).resolve().parents[2] / "bin" / "cosmos"
 
 # Lista fechada: nada fora dela é servido. Tipos fixos porque, no Windows, o
 # registro pode dizer que .js é texto puro e o navegador recusa o módulo.
@@ -40,23 +40,6 @@ ARQUIVOS = {
 }
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-
-
-class Recusa(Exception):
-    def __init__(self, codigo: int, mensagem: str):
-        super().__init__(mensagem)
-        self.codigo = codigo
-
-
-def capturar(repo: Path, texto: str) -> str:
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-    p = subprocess.run([sys.executable, str(acervo), "inbox", "add", f"--text={texto}"], cwd=repo,
-                       env=env, capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=90)
-    if p.returncode != 0:
-        linhas = p.stderr.strip().splitlines()
-        raise Recusa(500, linhas[-1] if linhas else "o cosmos não gravou a captura")
-    return json.loads(p.stdout)["id"]
 
 
 def abrir_no_editor(path: Path) -> None:
@@ -159,8 +142,14 @@ class Pedido(BaseHTTPRequestHandler):
                 raise Recusa(400, "escreva algo para capturar")
             if len(texto) > MAX_TEXTO:
                 raise Recusa(413, f"o limite é de {MAX_TEXTO} caracteres: guarde como arquivo")
-            with self.server.escrita:
-                self._json({"id": capturar(self.server.leitor.repo, texto)})
+            self._json({"id": self.server.escritor.capturar(texto)})
+        elif self.path == "/api/acao":
+            pedido = {k: v for k, v in dados.items() if k not in ("id", "acao")}
+            self._json({"recibo": self.server.escritor.agir(str(dados.get("id") or ""),
+                                                            str(dados.get("acao") or ""), pedido)})
+        elif self.path == "/api/desfazer":
+            self.server.escritor.desfazer(dados.get("recibo"))
+            self._json({"desfeito": True})
         elif self.path == "/api/abrir":
             path = self.server.leitor.caminho(str(dados.get("id") or ""))
             if not path:
@@ -178,7 +167,7 @@ class Servidor(ThreadingHTTPServer):
 
     def __init__(self, repo: Path, porta: int):
         self.leitor = Leitor(repo)
-        self.escrita = threading.Lock()     # uma captura por vez: cada uma é um commit
+        self.escritor = Escritor(self.leitor.repo, self.leitor)
         super().__init__(("127.0.0.1", porta), Pedido)
 
 

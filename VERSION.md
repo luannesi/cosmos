@@ -2,6 +2,17 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.8.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- O painel deixa agir: concluir e adiar tarefa, marcar hábito, trocar situação, prazo, prioridade e área
+- Triagem no painel: uma captura por vez, que vira tarefa, nota ou fonte, ou é arquivada
+- Toda ação do painel oferece Desfazer, e a falha ao salvar oferece tentar de novo
+- No Zen, o que foi concluído hoje fica em verde na volta; no Minimal, lista longa começa com cinco itens
+- `cosmos undo <commit>` desfaz mudanças em itens com uma gravação nova, e recusa o que mudou depois
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.7.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.
