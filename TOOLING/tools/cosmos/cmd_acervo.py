@@ -227,8 +227,8 @@ def cmd_task_done(repo: Path, ident: Identidade, args) -> None:
         fm.update({"claimed_by": "", "lease_until": "", "blocked_reason": ""})
         entidades.aplicar_opcoes(repo, fm, {"status": "done"}, ident.ator)
         yamlio.escrever(path, fm, corpo)
-        for p in sorted((repo / ids.PASTAS["run"]).glob("RUN-*.md")):
-            run, corpo_run = yamlio.ler(p)
+        for p, run, corpo_run in entidades.legiveis(
+                repo, sorted((repo / ids.PASTAS["run"]).glob("RUN-*.md"))):
             if run.get("task") == args.id and run.get("status") in ("claimed", "running",
                                                                      "checkpointed"):
                 run.update({"status": "completed", "updated_at": ids.agora(),
@@ -344,8 +344,7 @@ def cmd_list(repo: Path, ident: Identidade, tipo: str, args) -> None:
     """
     itens, mapa_areas, citados = [], areas.mapa(repo), set()
     pedida = mapa_areas.atual(args.area)
-    for path in entidades.todas(repo):
-        fm, corpo = yamlio.ler(path)
+    for path, fm, corpo in entidades.legiveis(repo):
         citados.update(map(str, entidades.fontes(fm)))
         if fm.get("type") != tipo:
             continue
@@ -385,12 +384,14 @@ def _escrever_state(repo: Path, prj_id: str) -> None:
             pass
 
     tarefas = []
-    for p in entidades.todas(repo):
-        fm, _ = yamlio.ler(p)
+    fm_prj = None
+    for p, fm, _ in entidades.legiveis(repo):
         if fm.get("project") == prj_id:
             tarefas.append(fm)
-
-    fm_prj, _ = yamlio.ler(path)
+        if p == path:
+            fm_prj = fm
+    if fm_prj is None:
+        return                      # projeto ilegível: o estado dele fica como estava
     derivado = {
         "kind": "derived",
         "project": prj_id,
@@ -1352,9 +1353,8 @@ def _unir_corpos(corpo: str, outro: str, fm_outro: dict) -> str:
 
 def cmd_conflict(repo: Path, ident: Identidade, args) -> None:
     if args.sub == "list":
-        saida([{"id": yamlio.ler(p)[0].get("id"),
-                "conflicts": yamlio.ler(p)[0].get("conflicts")}
-               for p in entidades.todas(repo) if yamlio.ler(p)[0].get("conflicts")])
+        saida([{"id": fm.get("id"), "conflicts": fm["conflicts"]}
+               for _, fm, _ in entidades.legiveis(repo) if fm.get("conflicts")])
         return
     path, fm, corpo = entidades.carregar(repo, args.id)
     fm["conflicts"] = []

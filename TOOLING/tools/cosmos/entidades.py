@@ -11,7 +11,9 @@ Regras que vivem aqui porque são do modelo, não da CLI:
 from __future__ import annotations
 
 import datetime as _dt
+import sys
 from pathlib import Path
+from typing import Iterator
 
 from . import areas, ids, registros, yamlio
 from .repo import ErroCosmos, cfg_repo, nuvem_alcanca
@@ -129,6 +131,33 @@ def achar(repo: Path, entity_id: str) -> Path | None:
 def todas(repo: Path) -> list[Path]:
     return sorted(p for p in repo.rglob("*.md")
                   if ".git" not in p.parts and ids.id_do_nome(p.name))
+
+
+_avisados: set[str] = set()
+
+
+def motivo_ilegivel(exc: Exception) -> str:
+    return " ".join(str(exc).split())[:160]
+
+
+def avisar_ilegivel(repo: Path, path: Path, exc: Exception) -> None:
+    """Uma vez por arquivo, em stderr: a saída do comando continua sendo só o resultado."""
+    rel = path.relative_to(repo).as_posix()
+    if rel not in _avisados:
+        _avisados.add(rel)
+        print(f"[aviso] não consegui ler `{rel}` e segui sem ele: {motivo_ilegivel(exc)}. "
+              "Corrija o cabeçalho; `cosmos validate` mostra todos", file=sys.stderr)
+
+
+def legiveis(repo: Path, caminhos=None) -> Iterator[tuple[Path, dict, str]]:
+    """As entidades que dão para ler. Um arquivo com defeito não derruba os outros (§7.1)."""
+    for path in todas(repo) if caminhos is None else caminhos:
+        try:
+            fm, corpo = yamlio.ler(path)
+        except Exception as exc:
+            avisar_ilegivel(repo, path, exc)
+            continue
+        yield path, fm, corpo
 
 
 def _base(tipo: str, entity_id: str, ator: str, titulo: str) -> dict:
@@ -359,7 +388,11 @@ def carregar(repo: Path, entity_id: str) -> tuple[Path, dict, str]:
     path = achar(repo, entity_id)
     if not path:
         raise ErroCosmos(f"entidade `{entity_id}` não encontrada", "reference")
-    fm, corpo = yamlio.ler(path)
+    try:
+        fm, corpo = yamlio.ler(path)
+    except Exception as exc:
+        raise ErroCosmos(f"não consegui ler `{path.relative_to(repo).as_posix()}`: "
+                         f"{motivo_ilegivel(exc)}. Corrija o cabeçalho do arquivo", "syntax")
     return path, fm, corpo
 
 

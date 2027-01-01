@@ -80,8 +80,7 @@ def aplicar_drift(repo: Path, ident: Identidade) -> dict:
     if estado["status"] == "ok":
         return estado
     mudou = False
-    for p in sorted((repo / "runtime" / "automations").glob("AUT-*.md")):
-        fm, corpo = yamlio.ler(p)
+    for p, fm, corpo in entidades.legiveis(repo, sorted((repo / "runtime" / "automations").glob("AUT-*.md"))):
         if fm.get("mode") not in ("propose", "shadow"):
             fm["mode"] = "propose"
             fm["updated_at"] = ids.agora()
@@ -248,8 +247,7 @@ def cmd_quota_status(repo: Path, ident: Identidade, args) -> None:
 
 def _rebaixar_automacoes(repo: Path, ident: Identidade, motivo: str) -> None:
     mudou = False
-    for p in sorted((repo / "runtime" / "automations").glob("AUT-*.md")):
-        fm, corpo = yamlio.ler(p)
+    for p, fm, corpo in entidades.legiveis(repo, sorted((repo / "runtime" / "automations").glob("AUT-*.md"))):
         if fm.get("mode") != "propose":
             fm["mode"] = "propose"
             yamlio.escrever(p, fm, corpo)
@@ -350,8 +348,7 @@ def cmd_task_claim(repo: Path, ident: Identidade, args) -> None:
 
 def _ultimo_run_abandonado(repo: Path, task_id: str) -> dict | None:
     candidatos = []
-    for p in sorted((repo / "runtime" / "runs").glob("RUN-*.md")):
-        fm, _ = yamlio.ler(p)
+    for p, fm, _ in entidades.legiveis(repo, sorted((repo / "runtime" / "runs").glob("RUN-*.md"))):
         if fm.get("task") == task_id and fm.get("status") == "abandoned":
             candidatos.append(fm)
     return candidatos[-1] if candidatos else None
@@ -750,8 +747,7 @@ def cmd_automation(repo: Path, ident: Identidade, args) -> None:
         # Materializa a lista de automações ativas para o agendador do hosting.
         # É derivado das entidades AUT — a entidade é a fonte, isto é a view.
         itens = []
-        for p2 in sorted((repo / "runtime" / "automations").glob("AUT-*.md")):
-            f2, _ = yamlio.ler(p2)
+        for p2, f2, _ in entidades.legiveis(repo, sorted((repo / "runtime" / "automations").glob("AUT-*.md"))):
             itens.append({"id": f2["id"], "name": f2.get("name"),
                           "mode": f2.get("mode"), "trigger": f2.get("trigger"),
                           "interval_hours": f2.get("interval_hours", 24),
@@ -836,8 +832,7 @@ def cmd_trigger(repo: Path, ident: Identidade, args) -> None:
                  + dt.timedelta(hours=horas)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
     mudou = []
-    for p in sorted((repo / "runtime" / "approvals").glob("APV-*.md")):
-        fm, corpo = yamlio.ler(p)
+    for p, fm, corpo in entidades.legiveis(repo, sorted((repo / "runtime" / "approvals").glob("APV-*.md"))):
         if fm.get("status") == "pending" and str(fm.get("expires_at") or "") < agora:
             fm["status"] = "expired"
             yamlio.escrever(p, fm, corpo)
@@ -848,8 +843,7 @@ def cmd_trigger(repo: Path, ident: Identidade, args) -> None:
     hw = policies(repo, "hardware-profile.yaml")
     pol = policies(repo, "model-policy.yaml").get("policies", {})
 
-    for p in entidades.todas(repo):
-        fm, corpo = yamlio.ler(p)
+    for p, fm, corpo in entidades.legiveis(repo):
         if fm.get("type") != "task" or fm.get("status") not in ("todo", "blocked"):
             continue
         alterou = False
@@ -944,11 +938,18 @@ def cmd_guard(repo: Path, ident: Identidade, args) -> None:
     if argv:
         powershell = args.tool == "PowerShell"
         repositorio = gitops.repositorio_remoto(repo)
-        pr = guarda.pr_a_mesclar(argv, repositorio, powershell) if args.ask else None
-        if pr and (repo / "runtime" / "PAUSED").exists():
+        pedido = guarda.a_confirmar(argv, repositorio, powershell, repo) if args.ask else None
+        if isinstance(pedido, guarda.SoDoDono):
+            # Uma credencial de executor não vira humana por a pessoa dizer sim.
+            if ident.entrada() and not ident.eh_humano:
+                negado, motivo = True, f"só o proprietário decide, e no computador dele: {pedido}"
+            else:
+                pergunta = (f"ALERTA: este comando {pedido}. Só você decide isso. "
+                            "Confirme só se foi você quem pediu.")
+        elif pedido and pausado(repo):
             negado, motivo = True, "merge suspenso: runtime pausado"
-        elif pr:
-            pergunta = _alerta_de_merge(repo, pr, repositorio)
+        elif pedido:
+            pergunta = _alerta_de_merge(repo, int(str(pedido)), repositorio)
         else:
             permitido, motivo = _avaliar(repo, argv, powershell)
             negado = not permitido
@@ -974,7 +975,9 @@ def cmd_guard(repo: Path, ident: Identidade, args) -> None:
 def cmd_status(repo: Path, ident: Identidade, args) -> None:
     # Cérebro de formato não suportado só pode ser lido: o drift não rebaixa nada.
     estado = aplicar_drift(repo, ident) if suportado(repo) else estado_toolchain(repo)
-    itens = [yamlio.ler(p)[0] for p in entidades.todas(repo)]
+    todas = entidades.todas(repo)
+    lidas = {p: fm for p, fm, _ in entidades.legiveis(repo, todas)}
+    itens = list(lidas.values())
     tarefas = [i for i in itens if i.get("type") == "task"]
     cfg = cfg_repo(repo)
     saida({
@@ -982,7 +985,8 @@ def cmd_status(repo: Path, ident: Identidade, args) -> None:
         "privacy_class": cfg.get("privacy_class"),
         "paused": pausado(repo),
         "toolchain": estado,
-        "entities": len(itens),
+        "entities": len(todas),
+        "unreadable": [p.relative_to(repo).as_posix() for p in todas if p not in lidas],
         "events": len(ledger.ler(repo)),
         "tasks": {"total": len(tarefas),
                   "blocked": sum(1 for t in tarefas if t.get("status") == "blocked")},
@@ -997,7 +1001,8 @@ def cmd_report(repo: Path, args) -> None:
     por_acao: dict[str, int] = {}
     for e in evts:
         por_acao[e.get("action", "?")] = por_acao.get(e.get("action", "?"), 0) + 1
-    runs = [yamlio.ler(p)[0] for p in (repo / "runtime" / "runs").glob("RUN-*.md")]
+    runs = [fm for _, fm, _ in entidades.legiveis(
+        repo, (repo / "runtime" / "runs").glob("RUN-*.md"))]
     abandonados = sum(1 for r in runs if r.get("status") == "abandoned")
     saida({"events": len(evts), "by_action": por_acao, "runs": len(runs),
            "abandoned": abandonados,
@@ -1132,8 +1137,8 @@ def cmd_session(repo: Path, ident: Identidade, args) -> None:
     ses = entidades.criar(repo, "session", _ator(ident), {"title": "Sessão"})
     ses.pop("_corpo", None)
     ses["status"] = "closed"
-    abertos = [yamlio.ler(p)[0]["id"] for p in (repo / "runtime" / "handoffs").glob("HND-*.md")
-               if yamlio.ler(p)[0].get("status") == "open"]
+    abertos = [fm["id"] for _, fm, _ in entidades.legiveis(
+        repo, (repo / "runtime" / "handoffs").glob("HND-*.md")) if fm.get("status") == "open"]
     ses["open_handoffs"] = abertos
     yamlio.escrever(repo / "runtime" / "sessions" / f"{ses['id']}.md", ses, "")
     if marcador.exists():

@@ -257,6 +257,10 @@ updated_by: agent:planner
 Corpo livre.
 ```
 
+O frontmatter fica entre duas linhas que têm só `---`. Três hifens no meio de uma linha, como num título, são texto, e uma linha `---` no corpo também.
+
+**Um arquivo com defeito não derruba os outros.** Comando que lê várias entidades (lista, estado, busca, contexto) **MUST** seguir sem a que não consegue ler e avisar em stderr qual é; `cosmos status` a lista em `unreadable`. Comando sobre a própria entidade ilegível é recusado, com o caminho e o motivo.
+
 Registries, policies e schemas são YAML/JSON puros (não são entidades).
 
 **Campos comuns opcionais de migração** (§28.2), válidos em qualquer tipo:

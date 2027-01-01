@@ -2,6 +2,17 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.10.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- Três hifens no título ou numa captura não estragam mais o item
+- Um arquivo com o cabeçalho quebrado vira aviso, com o nome dele, e as listas continuam a funcionar; `cosmos status` mostra quais são
+- No computador, a IA precisa da sua confirmação para o que muda regra ou proteção: retirar a pausa, atualizar o kit, refazer a configuração, ligar um app, dar autonomia a uma automação
+- Conector que envia, cria ou apaga algo fora do cérebro também pede a sua confirmação
+- A proteção que quebra, demora ou não acha o Python nega, em vez de deixar passar. Para isso valer em todos os casos, use o Claude Code 2.1.295 ou mais novo
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.9.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

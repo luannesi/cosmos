@@ -73,7 +73,11 @@ class Identidade:
         self.email = (os.environ.get("GIT_AUTHOR_EMAIL")
                       or self._git_config("user.email") or "").strip().lower()
         self.pretendido = (os.environ.get("COSMOS_ACTOR") or "").strip()
-        self.surface = (os.environ.get("COSMOS_SURFACE") or "local:editor").strip()
+        # O Claude Code marca os comandos que roda. Com a credencial da pessoa, é o que
+        # mostra no registro que quem escreveu foi a IA. É sinal, não prova.
+        pela_ia = os.environ.get("CLAUDECODE") and os.environ.get("CLAUDE_CODE_REMOTE") != "true"
+        self.surface = (os.environ.get("COSMOS_SURFACE")
+                        or ("local:claude-code" if pela_ia else "local:editor")).strip()
 
     def _git_config(self, chave: str) -> str:
         p = subprocess.run(["git", "config", "--get", chave], cwd=self.repo,

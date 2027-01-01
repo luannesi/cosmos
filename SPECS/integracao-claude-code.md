@@ -201,12 +201,12 @@ O binding roda em **Windows, macOS e Linux**, e o mesmo repositório é clonado 
 | Limite de caminho | 200 caracteres a partir da raiz (Acervo §7.2) | mesmo limite, por portabilidade |
 | Worker no logon | Agendador de Tarefas, gatilho "ao fazer logon", ação `pythonw.exe -m tools.cosmos.worker` | `systemd --user` (Linux) ou `launchd` LaunchAgent (macOS) |
 | Shell do `guard` | a allowlist nega famílias POSIX **e** Windows (Runtime §16) | idem |
-| Hooks do Claude Code | scripts `.py` invocados por `python`, nunca `.sh` | idem — `.py` por portabilidade |
+| Hooks do Claude Code | scripts `.py`, abertos pelo `hook.sh` no shell que vem com o Git | idem, no `sh` do sistema |
 | Camada episódica (§17) | binário Rust; **Windows nativo é experimental** — o caminho suportado é WSL2, e a escolha entre os dois é resultado do teste de §13 | binário nativo, Docker ou pacote da distribuição |
 
 **A camada episódica é o único componente com pegada de plataforma real.** Tudo o mais neste binding é Python e Git, que se comportam igual nos três sistemas. Se o teste de §13 concluir que no Windows do usuário só o caminho WSL2 é confiável, isso não move o worker nem os repositórios para dentro do WSL2: move apenas o componente episódico, que por construção não é fonte de nada (Acervo §4.2). É exatamente por ser dispensável que ele pode viver num ambiente diferente do resto.
 
-**Os hooks são Python, não shell.** Escrever `guard.sh` funcionaria no Linux e falharia no Windows sem Git Bash; escrever `guard.ps1` faria o inverso. Um único `guard.py` invocado por `python` roda nos três, e é o mesmo código que o worker chama em processo — o que é justamente o que o AT-22 exige verificar.
+**Os hooks são Python, e quem acha o Python é o `hook.sh`.** O nome do interpretador muda de máquina para máquina: há sistemas só com `python3`, outros só com `py`, e no Windows `python3` pode ser um atalho da loja que não roda nada. O `hook.sh` só procura um que funcione e passa a vez; a decisão é do `guard.py`, o mesmo código que o worker chama em processo (AT-22). No Windows ele roda no shell que vem com o Git, que o cérebro já exige.
 
 **A allowlist não depende do sistema hospedeiro.** Um Windows com Git Bash executa `sed -i`; um Linux com PowerShell instalado executa `Set-Content`. O `guard` nega as duas famílias sempre, em qualquer host (Runtime §16). Detectar a plataforma e negar só metade seria abrir a outra metade na máquina que tivesse os dois shells — que é o caso comum de quem usa Git no Windows.
 
@@ -353,19 +353,21 @@ A classe é mudada por ação humana quando o hardware mudar; o validador alerta
 
 | Hook | Script | Função (contrato) |
 |---|---|---|
-| `SessionStart` | `python .claude/hooks/session_start.py` → `cosmos context --surface <superfície>` | Session Protocol início |
-| `PreToolUse` (Write/Edit/Bash) | `python .claude/hooks/guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED ou com itens `local_only`; responde `ask` ao merge de PR, e o Claude Code pede a confirmação à pessoa em qualquer modo de permissão; nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT, sem um commit por comando (Acervo §17.1) |
+| `SessionStart` | `session_start.py` → `cosmos context --surface <superfície>` | Session Protocol início |
+| `PreToolUse` (Write/Edit/Bash e conectores `mcp__`) | `guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED ou com itens `local_only`; responde `ask` ao merge de PR, ao que só o proprietário decide (Runtime §16) e ao conector que envia ou muda algo, e o Claude Code pede a confirmação à pessoa em qualquer modo de permissão; nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT, sem um commit por comando (Acervo §17.1) |
 | `PostToolUse` (Bash `cosmos *`) | `cosmos audit append` | EVT para toda escrita via CLI (os trailers são injetados **antes** do commit por `cosmos commit`; `git commit` direto não é permitido a agentes) |
 | `Stop` | `cosmos run checkpoint` | checkpoint do RUN ativo ao fim de cada turno |
 | `SessionEnd` | `cosmos session close` | Session Protocol encerramento; HND se houver trabalho aberto |
 
-A allowlist também é declarada nas permissões do Claude Code (`.claude/settings.json`, `permissions.allow/deny`) para que a negação ocorra na própria plataforma, não só no hook.
+A allowlist também é declarada nas permissões do Claude Code (`.claude/settings.json`, `permissions.allow/ask/deny`) para que a negação e a pergunta ocorram na própria plataforma, não só no hook.
+
+**A proteção falha fechada.** O Claude Code segue com a ação quando um hook quebra, demora ou não inicia. Por isso o `guard` declara `onFailure: block` (Claude Code 2.1.295 ou mais novo), transforma em recusa qualquer erro seu e recusa se não houver Python. Os outros hooks só observam, e a falha deles não para a conversa.
+
+**Conectores.** O `guard` lê o nome da ferramenta (`mcp__<servidor>__<ação>`): verbo que envia, cria, muda ou apaga pede a confirmação da pessoa. Nos demais ele não opina, e vale a permissão da própria plataforma. É leitura de nome, não garantia: um conector que envie com um nome inocente passa.
 
 **Superfícies sem hook são somente leitura.** Os hooks acima existem no Claude Code. Claude Desktop, Web e Mobile **sem** Claude Code não executam `PreToolUse`, logo não têm `guard`: nessas superfícies um agente conversa, lê e propõe, mas **MUST NOT** escrever entidade alguma — exceto em `inbox/`, que nasce `external_source` e não autoriza nada por si (§5.1.1). A escrita acontece quando o usuário leva o pedido a uma sessão com hook.
 
 Isto importa mais do que parece: a segunda camada de enforcement (validador no push) só age sobre o remoto, e a terceira (CODEOWNERS) não age de todo, porque Acervo §18 manda todo commit operacional direto para a branch principal. Numa superfície sem hook não sobra camada nenhuma de código — só o texto de `AGENTS.md`, que por isso é protected path (Acervo §4.1).
-
-Os hooks são scripts `.py` invocados por `python`, nunca `.sh` nem `.ps1`, e não dependem de expansão de variável do shell — o mesmo arquivo roda nos três sistemas (§4.6).
 
 **Dois conjuntos de hooks, uma só decisão.** A camada episódica (§17) registra seus próprios hooks de ciclo de vida no Claude Code, para captura. Eles coexistem com os hooks acima sob três regras: a captura **MUST NOT** participar da decisão do `guard` — o veredito é do `guard.py` e de mais ninguém; a captura **MUST NOT** bloquear a operação, e sua falha ou indisponibilidade é registrada e ignorada, nunca convertida em negação; e o `guard` roda **antes**, de modo que uma operação negada não é capturada como se tivesse ocorrido. Um hook de observação que possa alterar ou atrasar o veredito deixa de ser observação.
 

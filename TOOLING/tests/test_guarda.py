@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.cosmos.guarda import avaliar_comando, caminho_do_git_bash, envia, pr_a_mesclar, resumo  # noqa: E402
+from tools.cosmos.guarda import avaliar_comando, caminho_do_git_bash, a_confirmar, envia, resumo  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent
 
@@ -88,7 +88,8 @@ def test_nega(linha):
     ("gh api -X PUT repos/outra/coisa/pulls/7/merge", None), ("gh pr view 7", None),
 ])
 def test_merge_depende_de_uma_pessoa(linha, pr):
-    assert pr_a_mesclar([linha], "dona/cerebro") == pr
+    pedido = a_confirmar([linha], "dona/cerebro")
+    assert (int(str(pedido)) if pedido else None) == pr
     if pr or "merge" in linha:
         assert not passa(linha), "sem pessoa para confirmar, é negado"
 
