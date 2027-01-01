@@ -11,22 +11,70 @@ e nada atravessa `privacy_class`.
 """
 from __future__ import annotations
 
+import datetime as _dt
+import json
 from pathlib import Path
 
-from . import areas, entidades, episodico, yamlio
+from . import areas, captura, entidades, episodico, ids, yamlio
 from .repo import cfg_repo
+
+ORCAMENTO = 8000            # tokens, estimados em quatro caracteres cada
+# O que sai primeiro quando não cabe. Estado, handoffs, agenda e conflitos ficam.
+CORTAVEIS = ("entities", "sources", "decisions", "untrusted")
+
+
+def _agenda(lidos: list[dict], hoje: str) -> dict:
+    """O que pede a atenção da pessoa: é por aqui que uma conversa começa (Integração §5.1)."""
+    def linha(fm: dict) -> dict:
+        return {k: fm[k] for k in ("id", "title", "status", "due_date", "priority", "area") if fm.get(k)}
+
+    def dos(tipo: str, *situacoes: str) -> list[dict]:
+        return [linha(f) for f in lidos if f.get("type") == tipo and f.get("status") in situacoes]
+
+    citados = {ref for f in lidos for ref in entidades.fontes(f)}
+    com_prazo = sorted((f for f in lidos if f.get("type") == "task" and f.get("due_date")
+                        and f.get("status") not in ids.ENCERRADAS), key=lambda f: str(f["due_date"]))
+    return {
+        "today": hoje,
+        "overdue": [linha(f) for f in com_prazo if str(f["due_date"])[:10] < hoje],
+        "due_today": [linha(f) for f in com_prazo if str(f["due_date"])[:10] == hoje],
+        "open_decisions": dos("decision", "proposed", "analyzed"),
+        "pending_approvals": dos("approval", "pending"),
+        "inbox": sum(f.get("type") == "inbox" and entidades.pendente_no_inbox(f, citados) for f in lidos),
+    }
+
+
+def _caber(ctx: dict, recentes: dict[str, str], tokens: int) -> None:
+    """Dentro do orçamento entram os mais recentes; `omitted` diz quantos ficaram de fora."""
+    for lista in CORTAVEIS:
+        ctx[lista].sort(key=lambda i: recentes.get(i["id"], ""), reverse=True)
+    sobra = tokens * 4 - len(json.dumps({k: v for k, v in ctx.items() if k not in CORTAVEIS},
+                                        ensure_ascii=False))
+    fora = {}
+    for lista in reversed(CORTAVEIS):
+        # Captura é o que mais há e o que menos diz: ocupa no máximo um décimo.
+        resto, sobra = (sobra - tokens * 4 // 10, tokens * 4 // 10) if lista == "untrusted" else (0, sobra)
+        for n, item in enumerate(ctx[lista]):
+            sobra -= len(json.dumps(item, ensure_ascii=False)) + 60      # mais a linha em `provenance`
+            if sobra < 0:
+                fora[lista] = len(ctx[lista]) - n
+                del ctx[lista][n:]
+                break
+        sobra = max(sobra, 0) + resto
+    if fora:
+        ctx["omitted"] = fora
 
 
 def montar(repo: Path, *, executor: str = "local", task: str = "",
            source: str = "", agent: str = "", area: str = "",
-           as_of: str | None = None, token_budget: int = 8000) -> dict:
+           as_of: str | None = None, token_budget: int = ORCAMENTO) -> dict:
     ctx = {
         "bootstrap": "AGENTS.md",
         "state": [], "handoffs": [], "entities": [], "decisions": [],
         "sources": [], "constraints": [], "conflicts": [], "warnings": [],
         "untrusted": [], "episodic": [],
     }
-    prov = []
+    prov, recentes, lidos = [], {}, []
     cfg = cfg_repo(repo)
     classe = cfg.get("privacy_class", "")
 
@@ -86,6 +134,8 @@ def montar(repo: Path, *, executor: str = "local", task: str = "",
                 f"{fm.get('id')} existe como registro mas é `do-not-answer-from`")
             continue
 
+        lidos.append(fm)
+        recentes[fm.get("id")] = str(fm.get("updated_at") or "")
         item = {"id": fm.get("id"), "type": fm.get("type"),
                 "title": fm.get("title"), "privacy_class": classe}
         origem = (fm.get("provenance") or {}).get("origin")
@@ -117,6 +167,12 @@ def montar(repo: Path, *, executor: str = "local", task: str = "",
                 termo = yamlio.ler(p_ref)[0].get("title", "") or ""
                 break
     ctx["episodic"] = episodico.consultar(repo, termo, limite=5)
+    if not (task or source):
+        if not slugs:
+            ctx["agenda"] = _agenda(lidos, _dt.datetime.now(captura.fuso_da_pessoa(repo)).date().isoformat())
+        _caber(ctx, recentes, token_budget)
+        ficaram = {i["id"] for lista in (*CORTAVEIS, "handoffs") for i in ctx[lista]}
+        prov = [p for p in prov if p["id"] in ficaram]
     ctx["provenance"] = prov
     ctx["token_budget"] = token_budget
     return ctx

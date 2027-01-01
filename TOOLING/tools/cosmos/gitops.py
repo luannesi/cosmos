@@ -1,10 +1,12 @@
 """Operações Git — o único caminho de commit e sincronização de agentes (§21)."""
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Iterator
 
 
 def git(repo: Path, *args: str, check: bool = False) -> subprocess.CompletedProcess:
@@ -15,16 +17,39 @@ def git(repo: Path, *args: str, check: bool = False) -> subprocess.CompletedProc
 
 
 def arquivos_modificados(repo: Path) -> list[str]:
-    saida = git(repo, "status", "--porcelain").stdout
-    rels = []
-    for linha in saida.splitlines():
-        if not linha.strip():
-            continue
-        caminho = linha[3:].strip()
-        if " -> " in caminho:
-            caminho = caminho.split(" -> ", 1)[1]
-        rels.append(caminho.strip('"'))
-    return rels
+    """Arquivo por arquivo; o renomeado aparece com o nome antigo e com o novo."""
+    saida = git(repo, "status", "--porcelain", "-z", "--no-renames", "-uall").stdout
+    return [item[3:] for item in saida.split("\0") if item]
+
+
+def com_caminhos(repo: Path, rels: list[str], *args: str) -> subprocess.CompletedProcess:
+    """Um comando do Git sobre uma lista de arquivos, sem limite de tamanho de linha."""
+    return subprocess.run(["git", "--literal-pathspecs", *args, "--pathspec-from-file=-",
+                           "--pathspec-file-nul"], cwd=repo, input="\0".join(rels),
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def existem_em_head(repo: Path, rels: list[str]) -> set[str]:
+    if not rels:
+        return set()
+    return set(rels) & set(git(repo, "ls-tree", "-r", "-z", "--name-only", "HEAD").stdout.split("\0"))
+
+
+def pasta_interna(repo: Path) -> Path | None:
+    """O `.git` desta pasta de trabalho."""
+    interno = repo / ".git"
+    if interno.is_file():           # `git worktree`: o `.git` é um ponteiro
+        interno = repo / interno.read_text(encoding="utf-8").partition("gitdir:")[2].strip()
+    return interno if interno.is_dir() else None
+
+
+def arquivos(repo: Path, sufixo: str = "") -> Iterator[Path]:
+    """Os arquivos da pasta, sem entrar em `.git`, que logo tem mais arquivos que o resto."""
+    for pasta, subpastas, nomes in os.walk(repo):
+        subpastas[:] = [s for s in subpastas if s != ".git"]
+        for nome in nomes:
+            if nome.endswith(sufixo) and nome != ".git":
+                yield Path(pasta, nome)
 
 
 def head(repo: Path) -> str:
@@ -41,25 +66,48 @@ def trailers_de(mensagem: str) -> dict:
 
 
 def commits(repo: Path, limite: int | None = None) -> list[dict]:
-    SEP, FIM = "\x1f", "\x1e"
-    fmt = SEP.join(["%H", "%ae", "%s", "%b"]) + FIM
-    args = ["log", f"--format={fmt}"]
+    SEP = "\x1f"
+    args = ["log", "-z", f"--format={SEP.join(['%H', '%ae', '%s', '%b'])}"]
     if limite:
         args += [f"-{limite}"]
-    bruto = git(repo, *args).stdout
     saida = []
-    for bloco in bruto.split(FIM):
+    for bloco in git(repo, *args).stdout.split("\0"):
         if not bloco.strip():
             continue
-        h, email, assunto, corpo = bloco.lstrip("\n").split(SEP)
+        h, email, assunto, corpo = bloco.lstrip("\n").split(SEP, 3)
         saida.append({"hash": h, "email": email.lower(), "assunto": assunto,
                       "corpo": corpo, "trailers": trailers_de(corpo)})
     return saida
 
 
-def arquivos_do_commit(repo: Path, sha: str) -> list[str]:
-    return [l for l in git(repo, "show", "--name-only", "--format=", sha)
-            .stdout.splitlines() if l.strip()]
+def arquivos_por_commit(repo: Path) -> dict[str, list[str]]:
+    """O que cada commit mudou, do histórico inteiro, numa chamada só."""
+    partes = git(repo, "log", "--cc", "--name-only", "-z", "--format=%x00%H").stdout.split("\0")
+    saida: dict[str, list[str]] = {}
+    atual: list[str] = []
+    for anterior, parte in zip(partes, partes[1:]):
+        if not anterior and re.fullmatch(r"[0-9a-f]{40,64}", parte):
+            atual = saida[parte] = []
+        elif parte.strip():
+            atual.append(parte.removeprefix("\n"))
+    return saida
+
+
+def so_acrescentou(repo: Path, rel: str) -> set[str]:
+    """
+    Os commits em que `rel` só ganhou linhas no fim, lidos numa chamada só. O que não
+    se reconhece de pronto, como uma união de ramos, fica de fora para quem chama conferir.
+    """
+    certos = set()
+    for bloco in git(repo, "log", "-p", "-U1", "--no-color", "--no-ext-diff", "--no-textconv",
+                     "--format=%x00%H", "--", rel).stdout.split("\0")[1:]:
+        sha, _, diff = bloco.partition("\n")
+        _, _, trechos = diff.partition("\n@@ ")
+        linhas = trechos.splitlines()[1:]
+        sinais = "".join(l[:1] or " " for l in linhas)
+        if re.fullmatch(r" ?\++", sinais):
+            certos.add(sha)
+    return certos
 
 
 def ramo_principal(repo: Path) -> str | None:

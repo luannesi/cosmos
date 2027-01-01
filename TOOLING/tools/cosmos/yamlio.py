@@ -11,6 +11,14 @@ from pathlib import Path
 
 import yaml
 
+# O leitor em C faz o mesmo que o em Python, umas oito vezes mais rápido. Nem toda
+# instalação do PyYAML o traz.
+_LEITOR = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _yaml(texto: str):
+    return yaml.load(texto, Loader=_LEITOR)
+
 # O primeiro grupo é o YAML; o segundo, tudo o que vem depois do fechamento.
 _FRONTMATTER = re.compile(r"\ufeff?---[ \t]*\n(.*?)^---[ \t]*(?=\n|\Z)(.*)", re.S | re.M)
 
@@ -39,7 +47,7 @@ def escrever(path: Path, fm: dict, corpo: str = "") -> None:
 def ler_yaml(path: Path):
     if not path.exists():
         return None
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    return _yaml(path.read_text(encoding="utf-8"))
 
 
 def escrever_yaml(path: Path, dados) -> None:
@@ -56,7 +64,7 @@ def ler_texto(texto: str) -> dict:
 def partir(texto: str) -> tuple[dict, str]:
     """Frontmatter e corpo a partir de texto em memória."""
     bloco, corpo = _separar(texto)
-    fm = yaml.safe_load(bloco) or {}
+    fm = _yaml(bloco) or {}
     if not isinstance(fm, dict):
         raise ValueError("o cabeçalho não é uma lista de campos (§7.1)")
     return fm, corpo.lstrip("\n")

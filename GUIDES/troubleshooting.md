@@ -83,6 +83,10 @@ Se aparecer "Python 3 nao encontrado", instale o Python 3.10 ou mais novo. No Wi
 
 O cabeçalho desse arquivo, entre as duas linhas `---`, não está em YAML válido. O resto do cérebro continua a funcionar. Corrija o cabeçalho, ou peça ao Claude: "conserte o cabeçalho de <arquivo>".
 
+## "Outro comando do cosmos está gravando"
+
+Os comandos gravam um de cada vez. Espere o outro terminar e repita. Se nenhum outro estiver rodando, feche as janelas do terminal e do painel que usam o cérebro: a trava some com o processo que a criou.
+
 ## `cosmos validate` não devolve `[]`
 
 Cada item da lista diz a categoria, a mensagem e o arquivo. Mostre a saída à IA e peça a correção.

@@ -2,6 +2,19 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.11.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- Cada comando grava só o que ele mudou: a nota que você tem aberta no editor não vai junto. Se a gravação falhar, a pasta volta a como estava
+- Dois comandos ao mesmo tempo esperam a vez, em vez de um deles falhar
+- Um arquivo protegido com mudança pendente não entra mais numa gravação feita pela IA
+- A conversa começa pelas tarefas vencidas e de hoje, com título, pelas decisões em aberto e pelas áreas. As capturas ocupam pouco espaço, no fim
+- `cosmos validate` não fica mais lento a cada gravação: num cérebro fictício de 1.500 notas e 400 gravações, foi de 54 s para pouco mais de 1 s
+- Prioridade, data ou outro valor que não existe é recusado, com a lista do que vale. Campo escrito errado, como `due` no lugar de `due_date`, também; um campo só seu continua aceito, com um aviso
+- Item `local_only` não entra no início da conversa, nem com a sessão no computador: o texto vai para um modelo na nuvem
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.10.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

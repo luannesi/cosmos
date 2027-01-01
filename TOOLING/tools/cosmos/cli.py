@@ -12,13 +12,19 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import (captura, cmd_acervo as acervo, cmd_runtime as runtime, episodico, gitops, grafo, ids,
-               indice, ledger, migracao)
+from . import (captura, cmd_acervo as acervo, cmd_runtime as runtime, contexto, episodico, gitops, grafo, ids,
+               indice, ledger, migracao, operacao)
 from .repo import ErroCosmos, Identidade, achar_repo
 
 TIPOS = sorted(ids.PREFIXOS)
 SEM_EXIGIR_FORMATO = {"validate", "health", "status", "search", "context", "report",
                       "guard", "risk"}
+
+# Só leem, ou passam tempo esperando a pessoa ou a rede e abrem a operação na hora de gravar.
+SEM_OPERACAO = {"validate", "health", "status", "search", "context", "map", "panel", "guard", "id",
+                "graph", "report", "quota", "model", "key", "onboarding", "backup", "restore", "episodic"}
+# Já desfazem o que fizeram pela metade, com as próprias regras.
+CUIDAM_DE_SI = {"commit", "sync", "upgrade"}
 
 # Operações que um tipo de entidade tem além de create|update|show|list.
 OPERACOES = {
@@ -130,6 +136,8 @@ def _parser_do_acervo(sub) -> None:
     p = sub.add_parser("context", help="monta o contexto de um agente ou tarefa")
     for flag in ("--agent", "--task", "--source", "--executor", "--surface", "--area"):
         p.add_argument(flag)
+    p.add_argument("--budget", type=int, default=contexto.ORCAMENTO,
+                   help="tamanho máximo, em tokens; o que é mais antigo fica de fora")
     p.add_argument("--as-of", dest="as_of")
     p = sub.add_parser("undo", help="desfaz mudanças em itens, com uma gravação nova")
     p.add_argument("commits", nargs="+", help="commits a desfazer, do mais antigo ao mais novo")
@@ -407,6 +415,14 @@ def main(argv: list[str] | None = None) -> int:
     if not (leitura or getattr(args, "sub", None) in ("show", "list")):
         migracao.exigir_formato_suportado(repo)
 
+    if c in SEM_OPERACAO or c in TIPOS and args.sub in ("show", "list"):
+        return _executar(repo, ident, args)
+    with operacao.Operacao(repo, devolver=c not in CUIDAM_DE_SI):
+        return _executar(repo, ident, args)
+
+
+def _executar(repo: Path, ident: Identidade, args) -> int:
+    c = args.comando
     if c in TIPOS:
         _entidade(repo, ident, args)
         return 0

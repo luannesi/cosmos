@@ -10,12 +10,11 @@ Regras que vivem aqui porque são do modelo, não da CLI:
 """
 from __future__ import annotations
 
-import datetime as _dt
 import sys
 from pathlib import Path
 from typing import Iterator
 
-from . import areas, ids, registros, yamlio
+from . import areas, campos, gitops, ids, registros, yamlio
 from .repo import ErroCosmos, cfg_repo, nuvem_alcanca
 
 CAMPOS_COMUNS = ("id", "type", "schema_version", "title", "status",
@@ -29,7 +28,7 @@ ESQUEMA_ITEM = "1.0"      # versão gravada em cada entidade
 SO_POR_OPCAO = {"id", "type", "privacy", "execution", "sensitive", "privacy_class"}
 
 # Estes têm regra, e `--field` passa por ela.
-COM_REGRA = {"area", "other_areas", "birthday", "due_date", "status"}
+COM_REGRA = {"area", "other_areas", "birthday", "status"}
 
 
 def _numero(versao) -> tuple[int, ...]:
@@ -123,14 +122,13 @@ def renomear(path: Path, fm: dict, base: str = "") -> Path:
 
 
 def achar(repo: Path, entity_id: str) -> Path | None:
-    hits = sorted(p for p in repo.rglob(f"{entity_id}*.md")
-                  if ".git" not in p.parts and ids.id_do_nome(p.name) == entity_id)
+    hits = sorted(p for p in gitops.arquivos(repo, ".md")
+                  if p.name.startswith(entity_id) and ids.id_do_nome(p.name) == entity_id)
     return hits[0] if hits else None
 
 
 def todas(repo: Path) -> list[Path]:
-    return sorted(p for p in repo.rglob("*.md")
-                  if ".git" not in p.parts and ids.id_do_nome(p.name))
+    return sorted(p for p in gitops.arquivos(repo, ".md") if ids.id_do_nome(p.name))
 
 
 _avisados: set[str] = set()
@@ -253,14 +251,14 @@ def criar(repo: Path, tipo: str, ator: str, opcoes: dict) -> dict:
     return fm
 
 
-def conferir_prazo(texto: str) -> str:
-    """Data ilegível não vira prazo: a lista e o painel a ignorariam sem avisar."""
-    if texto:
-        try:
-            _dt.datetime.fromisoformat(texto.replace("Z", "+00:00"))
-        except ValueError:
-            raise ErroCosmos(f"prazo inválido: `{texto}`; use AAAA-MM-DD", "schema")
-    return texto
+def _conferir_nome(fm: dict, campo: str) -> None:
+    """§7.8: nome parecido com um campo é engano; outro nome é da pessoa, e fica."""
+    if campo in fm or campo in campos.conhecidos(fm["type"]):
+        return
+    if certo := campos.pretendido(fm["type"], campo):
+        raise ErroCosmos(f"`{campo}` não é um campo de {fm['type']}; use `{certo}`", "schema")
+    print(f"[aviso] `{campo}` não é um campo que o cosmos use em {fm['type']}; gravei mesmo assim",
+          file=sys.stderr)
 
 
 def _por_area(repo: Path, fm: dict, campo: str, valor) -> None:
@@ -293,13 +291,13 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
                     "§4.1: `privacy: local_only` é proibido em repositório cujo "
                     "remote é alcançável pela nuvem — o clone já levaria o conteúdo. "
                     "A fronteira é a credencial, não o campo.", "privacy")
-            fm["privacy"] = valor
+            fm["privacy"] = campos.conferir(fm["type"], chave, valor)
             if valor == "local_only":
                 fm["execution"] = "local"
         elif chave == "sensitive":
             fm["sensitive"] = valor == "yes"
         elif chave == "execution":
-            fm["execution"] = valor
+            fm["execution"] = campos.conferir(fm["type"], chave, valor)
         elif chave == "authority":
             if valor not in ids.AUTHORITY:
                 raise ErroCosmos(
@@ -310,17 +308,11 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
             _por_area(repo, fm, chave, valor)
         elif chave == "birthday":
             fm["birthday"] = registros.conferir_aniversario(valor)
-        elif chave == "due_date":
-            fm["due_date"] = conferir_prazo(valor)
         elif chave == "status":
             fm["status"] = conferir_situacao(fm["type"], valor)
-        elif chave in ("relationship", "times_per_week"):
-            fm[chave] = valor
-        elif chave in ("priority", "risk_hint", "model_policy", "project",
+        elif chave in ("relationship", "times_per_week", "valid_from", "due_date", "priority", "risk_hint", "model_policy", "project",
                        "parent_task", "name", "trigger", "max_risk", "action", "risk"):
-            fm[chave] = valor
-        elif chave == "valid_from":
-            fm["valid_from"] = valor
+            fm[chave] = campos.conferir(fm["type"], chave, valor)
         elif chave == "body":
             fm["_corpo"] = valor
         elif chave == "text":
@@ -328,17 +320,18 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
             fm.setdefault("_corpo", valor)
         elif chave == "field":
             for par in valor if isinstance(valor, list) else [valor]:
-                if "=" in par:
-                    k, v = par.split("=", 1)
-                    if k.strip() in SO_POR_OPCAO:
-                        raise ErroCosmos(
-                            f"`{k.strip()}` não se altera por `--field`: as regras de "
-                            "privacidade não seriam conferidas. Use a opção própria.",
-                            "policy")
-                    if k.strip() in COM_REGRA:
-                        aplicar_opcoes(repo, fm, {k.strip(): v.strip()}, ator)
-                    else:
-                        fm[k.strip()] = v.strip()
+                k, igual, v = (x.strip() for x in par.partition("="))
+                if not igual or not k:
+                    raise ErroCosmos(f"`--field {par}` não diz o que gravar; use campo=valor", "schema")
+                if k in SO_POR_OPCAO:
+                    raise ErroCosmos(
+                        f"`{k}` não se altera por `--field`: as regras de privacidade não "
+                        "seriam conferidas. Use a opção própria.", "policy")
+                if k in COM_REGRA:
+                    aplicar_opcoes(repo, fm, {k: v}, ator)
+                    continue
+                _conferir_nome(fm, k)
+                fm[k] = campos.conferir(fm["type"], k, v)
         elif chave == "source_refs":
             refs = list(valor) if isinstance(valor, list) else [valor]
             for ref in refs:

@@ -13,6 +13,7 @@ import json
 import secrets
 from pathlib import Path
 
+from . import gitops, operacao
 from .ids import agora
 
 
@@ -22,10 +23,8 @@ def caminho(repo: Path) -> Path:
 
 def _espera(repo: Path) -> Path | None:
     """Eventos adiados ficam dentro do `.git`: a pasta de trabalho continua limpa."""
-    interno = repo / ".git"
-    if interno.is_file():           # `git worktree`: o `.git` é um ponteiro
-        interno = repo / interno.read_text(encoding="utf-8").partition("gitdir:")[2].strip()
-    return interno / "cosmos-eventos.jsonl" if interno.is_dir() else None
+    interno = gitops.pasta_interna(repo)
+    return interno / "cosmos-eventos.jsonl" if interno else None
 
 
 def recolher(repo: Path) -> None:
@@ -38,8 +37,11 @@ def recolher(repo: Path) -> None:
         p.rename(meu)               # outro processo pode estar acrescentando
     except OSError:
         return                      # em uso (Windows): fica para o próximo commit
+    texto = meu.read_text(encoding="utf-8")
     with caminho(repo).open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(meu.read_text(encoding="utf-8"))
+        fh.write(texto)
+    if op := operacao.ativa(repo):
+        op.eventos += texto         # voltam a esperar se a gravação não acontecer
     meu.unlink()
 
 

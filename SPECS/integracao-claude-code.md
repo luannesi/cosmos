@@ -214,7 +214,7 @@ O binding roda em **Windows, macOS e Linux**, e o mesmo repositório é clonado 
 
 ### 5.1 Sessões sob demanda
 
-Qualquer superfície abre uma sessão Claude Code sobre um `cosmos-<classe>`. O hook `SessionStart` (§9) roda `cosmos context --surface <x>` e injeta os HND abertos, o Área State das áreas em uso e os trechos não confiáveis, em `hookSpecificOutput.additionalContext`. O bootstrap chega pelo `CLAUDE.md`, que o Claude Code lê sozinho. O texto **MUST** caber em 10.000 caracteres, o limite da plataforma; o que sobra é cortado do fim, com aviso. A cada fim de turno o hook `Stop` checkpointa o RUN ativo; ao fim da sessão, o hook `SessionEnd` roda `cosmos session close` (§9). A distinção importa: `Stop` ocorre muitas vezes por sessão e é a garantia de retomada; `SessionEnd` ocorre uma vez e fecha o SES.
+Qualquer superfície abre uma sessão Claude Code sobre um `cosmos-<classe>`. O hook `SessionStart` (§9) roda `cosmos context --executor cloud` (o texto vai para um modelo na nuvem, mesmo com a sessão no computador) e injeta, nesta ordem: as tarefas vencidas e as de hoje, com título; as decisões e aprovações em aberto; os HND abertos; o Área State das áreas em uso; e, em no máximo 1.500 caracteres, o total do inbox com os trechos mais recentes, marcados como não confiáveis. Tudo em `hookSpecificOutput.additionalContext`. O bootstrap chega pelo `CLAUDE.md`, que o Claude Code lê sozinho. O texto **MUST** caber em 10.000 caracteres, o limite da plataforma; o que sobra é cortado do fim, com aviso. A cada fim de turno o hook `Stop` checkpointa o RUN ativo; ao fim da sessão, o hook `SessionEnd` roda `cosmos session close` (§9). A distinção importa: `Stop` ocorre muitas vezes por sessão e é a garantia de retomada; `SessionEnd` ocorre uma vez e fecha o SES.
 
 ### 5.1.1 Assistente Pessoal e o inbox — contrato de confiança
 
@@ -320,7 +320,7 @@ loop a cada loop_interval_s (default 60; runtime/policies/worker.yaml):
   se cotas excedidas → dormir
   abandonar RUNs com lease expirado onde executor == eu
   para cada tarefa disponível com execution ∈ {local, any}, por priority/due_date:
-      claim via cosmos commit; push rejeitado → reset --hard origin/main, próxima tarefa
+      claim via cosmos commit; push rejeitado → descarta o commit do claim, próxima tarefa
       contexto := `cosmos context --task TSK --executor local`
       risco := `cosmos risk eval` (determinístico); se > teto → APV, checkpoint
                'awaiting_approval', push e SEGUIR para a próxima tarefa (nunca esperar)
@@ -335,7 +335,7 @@ loop a cada loop_interval_s (default 60; runtime/policies/worker.yaml):
 
 **Aprovações não bloqueiam.** O worker nunca dorme esperando um humano. Uma tarefa que precisa de A3+ vira APV com checkpoint persistido, e o worker segue para a próxima; quem decide é uma sessão em qualquer superfície (§7). Quando a APV é aprovada, a tarefa volta à fila e o próximo executor elegível a retoma pelo checkpoint. Um worker offline por muito tempo também não trava a fila: tarefas `local_only` sem worker disponível por mais que o limite declarado em `worker.yaml` aparecem no briefing como `blocked(no_local_worker)`, para o usuário decidir — nunca migram sozinhas para a nuvem.
 
-O worker chama o modelo via LiteLLM em um loop de ferramentas cujas únicas ferramentas são wrappers do Tool Registry (`cosmos.*`, leitura); cada chamada passa pelo mesmo `guard` em processo. Todo commit do worker é feito por `cosmos commit` com a identidade Git do worker e os trailers `Actor: <agente>` / `Surface: local:worker`; push rejeitado no claim → `reset --hard origin/main` e reavaliar (nunca rebase do claim); demais sincronizações por `cosmos sync`.
+O worker chama o modelo via LiteLLM em um loop de ferramentas cujas únicas ferramentas são wrappers do Tool Registry (`cosmos.*`, leitura); cada chamada passa pelo mesmo `guard` em processo. Todo commit do worker é feito por `cosmos commit` com a identidade Git do worker e os trailers `Actor: <agente>` / `Surface: local:worker`; push rejeitado no claim → descartar o commit do claim e reavaliar (nunca rebase do claim); demais sincronizações por `cosmos sync`.
 
 O worker é o **executor de retomada** (RUNs `abandoned` com `execution: any`, via `resumes_run`) e o único caminho para `privacy: local_only` e para modelos locais.
 
@@ -353,7 +353,7 @@ A classe é mudada por ação humana quando o hardware mudar; o validador alerta
 
 | Hook | Script | Função (contrato) |
 |---|---|---|
-| `SessionStart` | `session_start.py` → `cosmos context --surface <superfície>` | Session Protocol início |
+| `SessionStart` | `session_start.py` → `cosmos context --executor cloud` | Session Protocol início |
 | `PreToolUse` (Write/Edit/Bash e conectores `mcp__`) | `guard.py` → `cosmos guard` | nega escrita em protected paths; nega `git push` se PAUSED ou com itens `local_only`; responde `ask` ao merge de PR, ao que só o proprietário decide (Runtime §16) e ao conector que envia ou muda algo, e o Claude Code pede a confirmação à pessoa em qualquer modo de permissão; nega edição direta de entidades (exige CLI); **aplica a allowlist de comandos do agente** (nega `python -c`, `node -e`, redirecionamentos para arquivos canônicos etc.); registra tentativa em EVT, sem um commit por comando (Acervo §17.1) |
 | `PostToolUse` (Bash `cosmos *`) | `cosmos audit append` | EVT para toda escrita via CLI (os trailers são injetados **antes** do commit por `cosmos commit`; `git commit` direto não é permitido a agentes) |
 | `Stop` | `cosmos run checkpoint` | checkpoint do RUN ativo ao fim de cada turno |

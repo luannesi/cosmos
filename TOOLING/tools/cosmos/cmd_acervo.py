@@ -15,8 +15,8 @@ import sys
 from pathlib import Path
 
 from . import (areas, assinatura, captura, contexto, desfazer, entidades, episodico, gitops,
-               ids, indice, layout, ledger, mapa, mescla, migracao, onboarding, registros,
-               saude, validador, yamlio)
+               ids, indice, layout, ledger, mapa, mescla, migracao, onboarding, operacao,
+               registros, saude, validador, yamlio)
 from .repo import ErroCosmos, Identidade, cfg_repo, eh_protegido
 
 TIPOS = sorted(ids.PREFIXOS)
@@ -64,26 +64,36 @@ def _recusar_protegidos(repo: Path, ident: Identidade, rels: list[str]) -> None:
                 "abra uma tarefa A4 para o humano.", "policy")
 
 
-def commit(repo: Path, ident: Identidade, mensagem: str,
-           evento: dict | None = None) -> str | None:
-    """Injeta os trailers ANTES do commit, recusa protected paths, exige EVT."""
-    rels = gitops.arquivos_modificados(repo)
+def commit(repo: Path, ident: Identidade, mensagem: str, tudo: bool = False,
+           freio=()) -> str | None:
+    """
+    Grava o que esta operação mudou, com os trailers, ou recusa. `tudo` leva também o
+    que já estava pendente na pasta: é o `cosmos commit` e o início do `sync`. `freio` são
+    as automações que o próprio sistema rebaixou (Runtime §20, §31), e só elas.
+    """
+    ledger.recolher(repo)
+    op = operacao.ativa(repo)
+    rels = gitops.arquivos_modificados(repo) if tudo or not op else op.mudados()
     if not rels:
         return None
-    _recusar_protegidos(repo, ident, rels)
+    _recusar_protegidos(repo, ident, [r for r in rels if r not in freio])
 
-    ator = ident.ator
-    ledger.recolher(repo)
     corpo = mensagem
     if not ident.eh_humano:
-        corpo += f"\n\nActor: {ator}\nSurface: {ident.surface}"
+        corpo += f"\n\nActor: {ident.ator}\nSurface: {ident.surface}"
+    gravar(repo, rels, corpo, _args_de_assinatura(repo, ident))
+    return gitops.head(repo)
 
-    gitops.git(repo, "add", "-A")
-    p = gitops.git(repo, *_args_de_assinatura(repo, ident),
-                   "commit", "-q", "-m", corpo)
+
+def gravar(repo: Path, rels: list[str], mensagem: str, config=()) -> None:
+    """Um commit só com estes arquivos; o que mais estiver separado no Git fica como está."""
+    p = gitops.com_caminhos(repo, rels, "add", "-A")
+    if p.returncode == 0:
+        p = gitops.com_caminhos(repo, rels, *config, "commit", "-q", "--only", "-m", mensagem)
     if p.returncode != 0 and "nothing to commit" not in (p.stdout + p.stderr):
         raise ErroCosmos(f"commit falhou: {p.stderr.strip()}", "integrity")
-    return gitops.head(repo)
+    if op := operacao.ativa(repo):
+        op.gravou(rels)
 
 
 def _args_de_assinatura(repo: Path, ident: Identidade) -> list[str]:
@@ -666,8 +676,7 @@ def cmd_pause(repo: Path, ident: Identidade, args) -> None:
                  encoding="utf-8", newline="\n")
     ledger.append(repo, actor=ident.ator, surface=ident.surface,
                   action="kill_switch.pause", risk_class="A1")
-    gitops.git(repo, "add", "-A")
-    gitops.git(repo, "commit", "-q", "-m", "PAUSED")
+    commit(repo, ident, "PAUSED")
     saida({"paused": True})
 
 
@@ -679,8 +688,7 @@ def cmd_resume(repo: Path, ident: Identidade, args) -> None:
         p.unlink()
     ledger.append(repo, actor=ident.ator, surface=ident.surface,
                   action="kill_switch.resume", risk_class="A1")
-    gitops.git(repo, "add", "-A")
-    gitops.git(repo, "commit", "-q", "-m", "resume")
+    commit(repo, ident, "resume")
     saida({"paused": False})
 
 
@@ -697,14 +705,15 @@ def cmd_context(repo: Path, ident: Identidade, args) -> None:
     executor = args.executor or ("cloud" if ident.surface.startswith("cloud") else "local")
     ctx = contexto.montar(repo, executor=executor, task=args.task or "",
                           source=args.source or "", agent=args.agent or "",
-                          area=getattr(args, "area", "") or "", as_of=args.as_of)
+                          area=getattr(args, "area", "") or "", as_of=args.as_of,
+                          token_budget=args.budget)
     saida(ctx)
 
 
 def cmd_commit(repo: Path, ident: Identidade, args) -> None:
     ident.ator          # §17.1: credencial desconhecida ou ator forjado recusa aqui,
                         # antes de qualquer consideração sobre haver ou não mudanças
-    sha = commit(repo, ident, args.message or "commit")
+    sha = commit(repo, ident, args.message or "commit", tudo=True)
     if sha is None:
         saida({"committed": False, "reason": "nada a comitar"})
         return
@@ -849,8 +858,7 @@ def cmd_onboarding(repo: Path, ident: Identidade, args) -> int:
     ledger.append(repo, actor=ator_onboarding, surface=ident.surface,
                   action="onboarding.run", risk_class="A4",
                   summary=f"{len(respostas)} respostas, {len(set(tocados))} arquivos")
-    gitops.git(repo, "add", "-A")
-    gitops.git(repo, "commit", "-q", "-m", "onboarding: materializa as respostas")
+    gravar(repo, gitops.arquivos_modificados(repo), "onboarding: materializa as respostas")
 
     saida({"answers": len(respostas), "files": sorted(set(tocados)),
            "report": destino.relative_to(repo).as_posix(),
@@ -871,8 +879,7 @@ def cmd_bootstrap_sync(repo: Path, ident: Identidade, args) -> None:
         raise ErroCosmos("AGENTS.md é protected path (§4.1)", "policy")
     cfg = cfg_repo(repo)
     layout.escrever_agents_md(repo, cfg.get("privacy_class", ""), args.owner or _proprietario(repo))
-    gitops.git(repo, "add", "-A")
-    gitops.git(repo, "commit", "-q", "-m", "bootstrap sync")
+    commit(repo, ident, "bootstrap sync")
     _configurar_verificacao_local(repo)
     saida({"bootstrap": "AGENTS.md"})
 
@@ -1043,8 +1050,8 @@ def cmd_repo_migrate(repo: Path, ident: Identidade, args) -> None:
     ledger.append(destino_repo, actor=ident.ator, surface=ident.surface,
                   action="repo.migrate.in", entity_id=fm["id"], risk_class="A4")
     commit(repo, ident, f"migra {fm['id']} para {destino_id}")
-    gitops.git(destino_repo, "add", "-A")
-    gitops.git(destino_repo, "commit", "-q", "-m", f"recebe {fm['id']} de {origem_id}")
+    gravar(destino_repo, [alvo.relative_to(destino_repo).as_posix(), "audit/events.jsonl"],
+           f"recebe {fm['id']} de {origem_id}")
     saida({"id": fm["id"], "from": origem_id, "to": destino_id})
 
 
@@ -1055,10 +1062,7 @@ def cmd_sync(repo: Path, ident: Identidade, args) -> int:
     no ramo atual e, se quem age é um executor, entrega também na principal (§18).
     Nunca com `--force` nem rebase; PAUSED suspende só a publicação.
     """
-    ledger.recolher(repo)
-    gitops.git(repo, "add", "-A")
-    if gitops.arquivos_modificados(repo):
-        commit(repo, ident, "sync: estado local")
+    commit(repo, ident, "sync: estado local", tudo=True)
 
     fetch = gitops.git(repo, "fetch", "origin")
     if fetch.returncode != 0:

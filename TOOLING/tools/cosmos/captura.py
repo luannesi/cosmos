@@ -37,7 +37,7 @@ class Arquivo:
     versao: str                 # SHA do Git: muda quando o conteúdo muda
 
 
-def _fuso(repo: Path) -> _dt.tzinfo | None:
+def fuso_da_pessoa(repo: Path) -> _dt.tzinfo | None:
     """
     O fuso da pessoa, e não o da máquina: a data entra no ID, e um servidor em UTC
     daria outro ID à mesma reunião da noite. None, o da máquina, se não há fuso
@@ -283,7 +283,7 @@ def _puxar_app(repo: Path, ident: Identidade, app: str, cfg: dict,
     url = endereco(str(cfg["url"]))
     copia = _Copia(repo, app, url, perguntar=False)
     desde = _dt.date.fromisoformat(str(cfg["since"]))
-    pagina, fuso = _pagina(url), _fuso(repo)
+    pagina, fuso = _pagina(url), fuso_da_pessoa(repo)
 
     for rel, versao in copia.atualizar() or []:
         lido = do_caminho(rel, fuso)
