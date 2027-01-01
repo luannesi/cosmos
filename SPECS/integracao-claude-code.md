@@ -59,7 +59,7 @@
                                               │ híbrida · handoff entre CLIs │
                                               │ NÃO canônica · sem guard     │
                                               └──────────────────────────────┘
-       GitHub Actions (ou equivalente do hosting): validate · rebuild-indexes · lease-audit
+       GitHub Actions (ou equivalente do hosting): validate · lease-audit
 ```
 
 As três caixas de baixo são independentes: o worker local e a camada episódica podem estar parados sem que o runtime nuvem deixe de funcionar, e a recíproca vale. Só os repositórios são indispensáveis.
@@ -93,7 +93,6 @@ Quem implanta — pessoa ou LLM implementadora — **MUST** obter do usuário as
 | Para cada classe: ações externas e canais permitidos | nenhum; só notificar o próprio usuário; canais listados | `metadata/repo.yaml` |
 | Verificação: o runtime nuvem alcança o remoto **e comita direto na branch principal**? | testar clone + commit + push em `main`; se a sessão só puder abrir PR, a classe é operada pelo worker local (`execution: local`) | `TEC-` |
 | Para cada classe: privacidade padrão das entidades | `cloud_allowed` ou `local_only` | `metadata/repo.yaml.default_privacy` |
-| Para cada classe: quem comita views derivadas | automação do hosting (se há remoto) ou worker local | `metadata/repo.yaml.views_builder` |
 | Para cada classe: ativar a camada episódica? (default mostrado: sim para classes `cloud_allowed`; para classe local-only, só se o componente rodar na máquina) | sim / não — **um store por classe, nunca compartilhado** (Acervo §4.2) | `metadata/repo.yaml.episodic`, `.ai-memory.toml`; `TEC-` |
 | Se sim: que caminhos **nunca** podem ser capturados nessa classe? | default mostrado: `metadata/**`, `runtime/policies/**`, tudo fora do repositório | `.ai-memory.toml` `[capture] ignore_paths` (protected path, §4.4) |
 
@@ -149,7 +148,7 @@ cosmos-<classe>/
 │   ├── agents/                # gerados (derived) — não editar à mão
 │   ├── skills/                # session-protocol, pmms, decision-protocol, librarian
 │   └── hooks/                 # scripts dos hooks
-├── .github/workflows/         # validate, rebuild-indexes, lease-audit, capture (ou equivalente do hosting)
+├── .github/workflows/         # validate, lease-audit, capture (ou equivalente do hosting)
 ├── tools/
 │   ├── cosmos/                # CLI cosmos e worker (Python)
 │   ├── bm25/                  # índice lexical
@@ -182,7 +181,7 @@ Cada arquivo gerado pelo Onboarding tem um JSON Schema vendorizado em `metadata/
 
 | Arquivo | Schema | Campos obrigatórios | Vem de |
 |---|---|---|---|
-| `metadata/repo.yaml` | `repo.schema.json` | `repo_id`, `privacy_class`, `default_privacy`, `views_builder`; opcional `audit_summary_max` (default 200, Acervo §17.5) | §3.2 |
+| `metadata/repo.yaml` | `repo.schema.json` | `repo_id`, `privacy_class`, `default_privacy`; opcional `audit_summary_max` (default 200, Acervo §17.5) | §3.2 |
 | `metadata/registries/executors.yaml` | `executors.schema.json` | `executors[].id`, `executors[].git_identity` | §3.1 |
 | `runtime/policies/approval.yaml` | `approval.schema.json` | `a3_mode` (`out_of_band\|code\|cli\|per_area`) | §7, §13.1 |
 | `runtime/policies/quotas.yaml` | `quotas.schema.json` | `global.max_autonomous_actions_per_day`, `global.on_exceeded`, `budget_sources[]` | §3.4, §3.5 |
@@ -384,7 +383,7 @@ Protected paths são negados três vezes, em momentos diferentes, e a ordem impo
 | `CODEOWNERS` | no merge do PR | exige revisão do proprietário | não age em commit direto na branch principal |
 | **verificação de assinatura** | na leitura, a qualquer momento | recusa tratar como humano todo commit sem assinatura verificável (Acervo §17.6) | não impede a escrita; classifica quem a fez |
 
-Nenhuma é suficiente sozinha, e é por isso que há quatro: a primeira depende do runtime, a segunda do remoto, a terceira do fluxo de PR. Um agente que contorne o hook (runtime diferente) é pego no push; um repositório local-only não tem a segunda e a terceira e depende do `guard` — por isso `default_privacy: local_only` exige `views_builder: local_worker` e um worker com identidade própria. Falha de qualquer camada gera EVT e pausa o RUN.
+Nenhuma é suficiente sozinha, e é por isso que há quatro: a primeira depende do runtime, a segunda do remoto, a terceira do fluxo de PR. Um agente que contorne o hook (runtime diferente) é pego no push; um repositório local-only não tem a segunda e a terceira e depende do `guard` — por isso `default_privacy: local_only` exige um worker com identidade própria. Falha de qualquer camada gera EVT e pausa o RUN.
 
 **A quarta camada é de espécie diferente das três primeiras, e a diferença importa.** As três primeiras são *preventivas* e cada uma depende de um pressuposto frágil: o `guard` pressupõe que o agente roda no runtime esperado; o `validate` pressupõe remoto; o `CODEOWNERS` pressupõe fluxo de PR. Um agente com shell e credencial de push contorna as três. A verificação de assinatura não previne nada: ela **classifica**, depois do fato, e não pode ser contornada porque não há nada a contornar — o commit ou tem a marca que só a máquina do usuário produz, ou não tem. É a camada que continua valendo quando as outras três falham, e por isso é sobre ela que A4 se apoia.
 
@@ -393,7 +392,6 @@ Nenhuma é suficiente sozinha, e é por isso que há quatro: a primeira depende 
 | Workflow | Gatilho | Faz | Não faz |
 |---|---|---|---|
 | `validate` | `push`, `pull_request` | `cosmos validate` (schema, IDs, refs, privacy, protected paths por autor, EVT×commit) | não comita |
-| `rebuild-indexes` | após `validate` **com sucesso**, e só se `repo.yaml.views_builder: hosting` | `cosmos index rebuild` + `cosmos graph build`; commit `[skip ci]` só se houver diff | nunca commit vazio |
 | `lease-audit` | cron diário (hora definida no onboarding) | **lê** `audit/events.jsonl` e `runtime/runs/`; reporta RUNs com lease expirado, APVs vencidas, consumo por `budget_source` em `reports/` | não altera entidades e **não acrescenta EVT** |
 | `capture` | aviso do repositório do app, e uma vez por dia; só com a variável `COSMOS_CAPTURE` em `on` | `cosmos inbox pull` + `cosmos sync`, como `cloud:claude-code` (Acervo §14.2) | não usa o conteúdo do aviso, não escreve no repositório do app |
 

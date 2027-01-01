@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import areas, assinatura, campos, entidades, gitops, ids, ledger, registros, yamlio
+from . import anexos, areas, assinatura, campos, entidades, gitops, ids, ledger, registros, yamlio
 from .repo import ErroCosmos, eh_protegido, nuvem_alcanca
 
 RESERVADOS_WIN = {"CON", "PRN", "AUX", "NUL"} | {f"COM{i}" for i in range(1, 10)} | \
@@ -133,6 +133,7 @@ def _sistema_de_arquivos(repo: Path) -> list[Violacao]:
 def _entidades(repo: Path) -> list[Violacao]:
     v = []
     vistos: dict[str, str] = {}
+    lidos: list[tuple[dict, str]] = []
     mapa = areas.mapa(repo)
     caminhos = entidades.todas(repo)
     existentes = {ids.id_do_nome(p.name) for p in caminhos}
@@ -145,6 +146,7 @@ def _entidades(repo: Path) -> list[Violacao]:
             v.append(Violacao("syntax", f"frontmatter ilegível: {exc}", rel))
             continue
 
+        lidos.append((fm, corpo))
         eid = fm.get("id", "")
         if not ids.id_valido(str(eid)):
             v.append(Violacao("schema", f"ID fora do formato §7.2: {eid!r}", rel))
@@ -222,6 +224,11 @@ def _entidades(repo: Path) -> list[Violacao]:
             if str(ref).startswith("episodic:"):
                 v.append(Violacao("policy", "§4.2: registro episódico não é fonte "
                                             "primária — promova antes", rel))
+        if (anexo := str(fm.get("file") or "")) and not (repo / anexo).is_file():
+            v.append(Violacao("reference", f"§8.8: o arquivo `{anexo}` não existe", rel))
+    for rel in anexos.soltos(repo, lidos):
+        v.append(Violacao("reference", "§8.8: arquivo sem registro; crie um com `cosmos document create "
+                          f"--title \"...\" --file \"{rel}\"`", rel, severidade="aviso"))
     return v
 
 

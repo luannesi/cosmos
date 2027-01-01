@@ -266,6 +266,8 @@ def _opcao(arg: str, proibidas: tuple[str, ...]) -> bool:
 def _so_do_dono(a) -> str:
     """O que o comando faz, se só o proprietário pode decidir; ou vazio (Runtime §16)."""
     comando, sub = a.comando, getattr(a, "sub", None)
+    if getattr(a, "allow_secret", False):
+        return "grava um texto que parece ter senha, chave ou cartão"
     fixos = {
         ("onboarding", "run"): "refaz a configuração do cérebro: identidades, privacidade e cotas",
         ("bootstrap", "sync"): "regrava o AGENTS.md, que todo agente segue",

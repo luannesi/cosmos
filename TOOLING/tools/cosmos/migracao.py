@@ -8,7 +8,9 @@ campo diferente e nenhuma violação nova no validador.
 
 Para criar um formato: some 1 a `layout.FORMATO`, acrescente uma `Migracao` ao
 fim de `MIGRACOES` e guarde em `at-suite/instancias/` um cérebro do formato
-anterior. Migração publicada não se edita; o conserto é a migração seguinte.
+anterior. Migração publicada não se edita; o conserto é a migração seguinte. Ela fica
+num módulo próprio, `migracao_f<N>.py`, que não usa nada do kit: função que muda com
+o kit faria o mesmo cérebro migrar de um jeito a cada versão.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import assinatura, entidades, gitops, ids, indice, layout, ledger, validador, yamlio
+from . import assinatura, entidades, gitops, ids, indice, layout, ledger, migracao_f2, validador, yamlio
 from .repo import ErroCosmos
 
 MARCA = "upgrade: formato"
@@ -45,22 +47,11 @@ class Migracao:
     voltar: Callable[[Path], None] | None = None
 
 
-def _para_2(repo: Path) -> None:
-    # As pastas de projeto antigas ficam: uma máquina ainda no formato 1 pode
-    # estar criando tarefas nelas, e mover a pasta travaria o sync dela.
-    entidades.atualizar_todas(repo)
-
-
-def _voltar_do_2(repo: Path) -> None:
-    for path in entidades.todas(repo):
-        entidades.renomear(path, {}, base=ids.id_do_nome(path.name))
-
-
 # O formato 1 é o da primeira versão pública; a cadeia começa no 2: uma
 # migração por formato, em ordem.
 MIGRACOES: list[Migracao] = [
-    Migracao(2, "põe o título no nome dos arquivos, depois do código", _para_2,
-             renomeia=True, voltar=_voltar_do_2),
+    Migracao(2, "põe o título no nome dos arquivos, depois do código", migracao_f2.aplicar,
+             renomeia=True, voltar=migracao_f2.voltar),
 ]
 
 
@@ -246,6 +237,8 @@ def atualizar(repo: Path, ident, aplicar: bool = False) -> dict:
         layout.escrever_agents_md(copia, cfg.get("privacy_class", ""), dono)
 
         tooling = yamlio.ler_yaml(copia / "metadata" / "tooling.yaml") or {}
+        # Índice é derivado e saiu do histórico (§19); o que um kit antigo gravou, sai agora.
+        gitops.git(copia, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "indexes", "graph")
         alvo = {**tooling, "vendored_tag": layout.TAG, "format_version": layout.FORMATO}
         gitops.git(copia, "add", "-A")
         r = {"from": de, "to": layout.FORMATO, "tag": layout.TAG,

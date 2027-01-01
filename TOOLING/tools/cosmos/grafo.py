@@ -1,24 +1,14 @@
 """
-Consultas ao grafo derivado (Acervo §15).
-
-O grafo era gravado e nunca lido — um índice que ninguém consulta é peso morto.
-As três consultas que §15 nomeia: vizinhos, caminho e subárvore de projeto ou
-área. Tudo derivado: apagar `graph/` e reconstruir devolve o mesmo resultado.
+Consultas às ligações entre itens (Acervo §15): vizinhos, caminho e subárvore de
+projeto ou área. Saem sempre dos arquivos: um `graph.json` gravado antes da última
+nota a esconderia. O arquivo serve a programas de fora.
 """
 from __future__ import annotations
 
-import json
 from collections import deque
 from pathlib import Path
 
-
-def carregar(repo: Path) -> list[dict]:
-    p = repo / "graph" / "graph.json"
-    if p.exists():
-        return json.loads(p.read_text(encoding="utf-8"))
-    from . import indice
-    indice.rebuild(repo)
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+from . import indice
 
 
 def _adjacencia(arestas: list[dict], dirigido: bool = False) -> dict[str, list[tuple]]:
@@ -31,14 +21,14 @@ def _adjacencia(arestas: list[dict], dirigido: bool = False) -> dict[str, list[t
 
 
 def vizinhos(repo: Path, no: str, predicado: str = "") -> list[dict]:
-    g = _adjacencia(carregar(repo))
+    g = _adjacencia(indice.arestas(repo))
     return [{"id": destino, "predicate": p} for destino, p in g.get(no, [])
             if not predicado or p == predicado]
 
 
 def caminho(repo: Path, origem: str, destino: str) -> list[str]:
     """Busca em largura: o caminho mais curto é o que responde 'como isto se liga àquilo'."""
-    g = _adjacencia(carregar(repo))
+    g = _adjacencia(indice.arestas(repo))
     if origem not in g:
         return []
     fila = deque([[origem]])
@@ -56,7 +46,7 @@ def caminho(repo: Path, origem: str, destino: str) -> list[str]:
 
 def subarvore(repo: Path, raiz: str, profundidade: int = 3) -> list[dict]:
     """Subárvore dirigida a partir de um projeto ou área — o que pende dele."""
-    g = _adjacencia(carregar(repo), dirigido=True)
+    g = _adjacencia(indice.arestas(repo), dirigido=True)
     saida, vistos = [], {raiz}
     fila = deque([(raiz, 0)])
     while fila:

@@ -27,8 +27,9 @@ TIPOS = {"project", "task", "decision", "source", "approval", "automation",
 
 
 def _cli_block(path: Path, sec: int) -> str:
-    return re.search(rf"## {sec}\..*?```text\n(.*?)```", path.read_text(encoding="utf-8"),
-                     re.S).group(1)
+    """Os blocos da seção: o Acervo separa o uso do dia do avançado (§21.2)."""
+    secao = re.search(rf"^## {sec}\..*?(?=^## )", path.read_text(encoding="utf-8"), re.S | re.M)[0]
+    return "".join(re.findall(r"```text\n(.*?)```", secao, re.S))
 
 
 def _declared(blk: str, tool: str) -> set[str]:
@@ -84,7 +85,9 @@ def test_cli_real_tem_os_comandos_declarados(cosmos_bin):
     """Nem comando declarado e ausente, nem comando presente e não declarado."""
     ajuda = subprocess.run([*_invocacao(str(cosmos_bin)), "--help"],
                            capture_output=True, text=True, encoding="utf-8").stdout
-    reais = set(re.findall(r"^    ([a-z]+)\b", ajuda, re.M))
+    do_dia, _, avancados = ajuda.partition("avançado (")
+    reais = (set(re.findall(r"^    ([a-z]+)\b", do_dia, re.M))
+             | set(re.findall(r"[a-z]+", avancados.partition(":\n")[2])))
     blocos = _cli_block(ACERVO, 21) + _cli_block(RUNTIME, 38)
     abertura = set(re.findall(r"^cosmos ([a-z]+)", blocos, re.M))
     assert not abertura - reais, f"declarados e ausentes: {sorted(abertura - reais)}"

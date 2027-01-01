@@ -87,6 +87,16 @@ O cabeçalho desse arquivo, entre as duas linhas `---`, não está em YAML váli
 
 Os comandos gravam um de cada vez. Espere o outro terminar e repita. Se nenhum outro estiver rodando, feche as janelas do terminal e do painel que usam o cérebro: a trava some com o processo que a criou.
 
+## "parece ter" uma senha, chave ou cartão
+
+O cérebro não grava senhas: o histórico do Git guarda tudo, mesmo o que você apaga depois. Tire o valor do texto e anote só onde ele está, como "a senha do banco está no gerenciador". Se não for segredo, repita o comando com `--allow-secret`.
+
+Numa captura vinda de outro app, o valor é trocado por `[removido: senha]`, e o original continua no app.
+
+## "arquivo sem registro"
+
+Um PDF, uma foto ou uma planilha está numa pasta do cérebro, e nenhum item fala dele. É só um aviso. Para achá-lo depois pela busca, crie o registro com o comando que o aviso mostra.
+
 ## `cosmos validate` não devolve `[]`
 
 Cada item da lista diz a categoria, a mensagem e o arquivo. Mostre a saída à IA e peça a correção.

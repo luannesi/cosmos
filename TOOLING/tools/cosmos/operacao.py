@@ -48,6 +48,7 @@ class Operacao:
         self._trava, self._dentro_de_outra = None, False
         self.pendentes: dict[str, tuple] = {}
         self._levadas: dict[str, tuple] = {}        # pendências que entraram num commit desta operação
+        self.aceita_segredo = False                 # a pessoa disse que não é segredo (§17.7)
         self.eventos = ""                           # eventos que esperavam e vieram para o ledger
 
     def __enter__(self) -> "Operacao":

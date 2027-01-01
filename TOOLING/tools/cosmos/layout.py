@@ -15,7 +15,7 @@ from .ids import agora
 # Formato do cérebro: o número que ele declara em metadata/tooling.yaml. Só muda
 # junto com uma migração em `migracao.py`. Sem o campo, `cosmos upgrade` recusa.
 FORMATO = 2
-TAG = "v0.11.0"         # tag deste toolchain; `cosmos health` a compara com tooling.yaml
+TAG = "v0.12.0"         # tag deste toolchain; `cosmos health` a compara com tooling.yaml
 
 PASTAS = [
     "inbox", "sources", "wiki", "areas", "resources", "projects", "tasks",
@@ -26,6 +26,19 @@ PASTAS = [
     "runtime/automations", "runtime/policies", "runtime/agents",
     "indexes", "graph", "audit", "workflows", "tools", ".claude",
 ]
+
+GITIGNORE = """\
+.env*
+*.pem
+*.key
+__pycache__/
+*.pyc
+reports/mapa-do-cerebro.html
+runtime/sessions/.ativa
+# Derivados: cada máquina refaz os seus (Acervo §19).
+indexes/*.json
+graph/*.json
+"""
 
 GITATTRIBUTES = """\
 # Normalização obrigatória (Acervo §17.1): sem isto, um clone no Windows converte
@@ -230,7 +243,7 @@ SCHEMAS = {
     "repo.schema.json": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object", "additionalProperties": True,
-        "required": ["repo_id", "privacy_class", "default_privacy", "views_builder"],
+        "required": ["repo_id", "privacy_class", "default_privacy"],
         "properties": {
             "repo_id": {"type": "string"}, "privacy_class": {"type": "string"},
             "remote": {"type": "string"},
@@ -491,7 +504,7 @@ def escrever_kit(repo: Path, owner: str) -> None:
     novo; `upgrade` escreve numa pasta vazia e compara arquivo a arquivo.
     """
     (repo / ".gitattributes").write_text(GITATTRIBUTES, encoding="utf-8", newline="\n")
-    (repo / ".gitignore").write_text(".env*\n__pycache__/\n*.pyc\nreports/mapa-do-cerebro.html\n", encoding="utf-8", newline="\n")
+    (repo / ".gitignore").write_text(GITIGNORE, encoding="utf-8", newline="\n")
     for d in ("metadata/schemas", "metadata/registries"):
         (repo / d).mkdir(parents=True, exist_ok=True)
     yamlio.escrever_yaml(repo / "metadata" / "registries" / "types.yaml",
@@ -799,31 +812,6 @@ jobs:
           exit $falhou
 """
 
-WF_INDEXES = """\
-name: rebuild-indexes
-on:
-  push:
-    branches: [main]
-
-jobs:
-  rebuild:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.13' }
-      - run: pip install pyyaml jsonschema
-      # Construtor único de views (§18): só o views_builder comita indexes/ e
-      # graph/. Duas gerações simultâneas divergem.
-      - run: python bin/cosmos index rebuild
-      - run: |
-          git config user.name "views-builder"
-          git config user.email "views@example.invalid"
-          git add indexes/ graph/
-          git diff --cached --quiet || git commit -m "rebuild indexes [skip ci]"
-          git push
-"""
-
 WF_LEASE = """\
 name: lease-audit
 on:
@@ -918,7 +906,6 @@ def _escrever_ci(repo: Path, owner: str) -> None:
     (gh / "CODEOWNERS").write_text(CODEOWNERS.format(owner=conta),
                                    encoding="utf-8", newline="\n")
     for nome, corpo in (("validate.yml", WF_VALIDATE),
-                        ("rebuild-indexes.yml", WF_INDEXES),
                         ("lease-audit.yml", WF_LEASE),
                         ("capture.yml", WF_CAPTURE)):
         (gh / "workflows" / nome).write_text(corpo, encoding="utf-8", newline="\n")
