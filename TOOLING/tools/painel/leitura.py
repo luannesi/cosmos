@@ -184,6 +184,7 @@ class Leitor:
         for eid, it in itens.items():
             fm, corpo = crus[eid]["fm"], crus[eid]["corpo"]
             it["areas"] = mapa.de(fm)
+            it["area_propria"] = mapa.atual(fm["area"]) if fm.get("area") else ""     # vazia: vem do projeto
             # No mapa, a fatia é a da primeira área em uso; sem nenhuma, o da principal.
             em_uso = [a for a in it["areas"] if not mapa.arquivada(a)]
             it["area"] = next(iter(em_uso or it["areas"]), "")
@@ -343,7 +344,7 @@ class Leitor:
             "{n} com prazo vencido", "Nada atrasado")
         ver("Caixa de entrada", [i["id"] for i in itens if i["grupo"] == "inbox"
                                  and _dia_local(i["criado"]) < limite],
-            f"{{n}} esperando há mais de {DIAS_INBOX} dias: use /triagem", "Triagem em dia")
+            f"{{n}} esperando há mais de {DIAS_INBOX} dias: faça a triagem", "Triagem em dia")
         ver("Notas soltas", [i["id"] for i in itens if i["tipo"] == "note" and i["id"] not in ligados
                              and not i["arquivado"]],
             "{n} sem ligação com outra coisa", "Todas as notas estão ligadas")

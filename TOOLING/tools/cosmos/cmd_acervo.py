@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import (areas, assinatura, captura, contexto, entidades, episodico, gitops,
+from . import (areas, assinatura, captura, contexto, desfazer, entidades, episodico, gitops,
                ids, indice, layout, ledger, mapa, mescla, migracao, onboarding, registros,
                saude, validador, yamlio)
 from .repo import ErroCosmos, Identidade, cfg_repo, eh_protegido
@@ -242,6 +242,36 @@ def cmd_task_done(repo: Path, ident: Identidade, args) -> None:
         _registrar_e_comitar(repo, ident, action="task.done", entity_id=args.id,
                              mensagem=f"conclui {args.id}")
     saida({"id": args.id, "status": "done"})
+
+
+def cmd_undo(repo: Path, ident: Identidade, args) -> None:
+    """§18.2: volta atrás em mudanças de itens, com uma gravação nova."""
+    ident.ator                  # credencial desconhecida recusa antes de tocar em arquivo
+
+    def confere(atual: dict, volta: dict) -> None:
+        for campo in ("privacy", "execution"):
+            if _rebaixa(campo, atual.get(campo), volta.get(campo)) and not ident.eh_humano:
+                raise ErroCosmos(f"desfazer rebaixaria `{campo}`: é **A4** (Runtime §14) e "
+                                 "exige uma pessoa", "policy")
+
+    m = areas.mapa(repo)
+    antes, depois = desfazer.desfazer(repo, args.commits, confere)
+    slugs = [s for fm in antes for s in m.de(fm)]
+    for projeto in dict.fromkeys(str(fm.get("project") or "") for fm in [*antes, *depois]):
+        if projeto:
+            _escrever_state(repo, projeto)
+    for fm in depois:
+        if fm.get("type") == "project":
+            _escrever_state(repo, fm["id"])
+        slugs += areas.mapa(repo).de(fm)
+    if slugs:
+        areas.sincronizar(repo, slugs, ident.ator)
+    alvos = list(dict.fromkeys(fm["id"] for fm in [*antes, *depois]))
+    for eid in alvos:
+        ledger.append(repo, actor=ident.ator, surface=ident.surface, action="undo",
+                      risk_class="A1", entity_id=eid)
+    commit(repo, ident, f"desfaz em {', '.join(alvos)}")
+    saida({"items": alvos})
 
 
 def cmd_map(repo: Path, args) -> None:
