@@ -18,6 +18,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote, urlsplit
+from zoneinfo import ZoneInfo
 
 from . import entidades, gitops, ids, ledger, yamlio
 from .repo import ErroCosmos, Identidade
@@ -31,9 +32,22 @@ _FMT = "%Y-%m-%dT%H:%M:%S.%fZ"
 class Arquivo:
     """Uma captura no repositório do app, conhecida só pelo caminho."""
     chave: str
-    quando: _dt.datetime        # hora local, sem fuso
+    quando: _dt.datetime        # hora da pessoa, sem fuso
     caminho: str
     versao: str                 # SHA do Git: muda quando o conteúdo muda
+
+
+def _fuso(repo: Path) -> _dt.tzinfo | None:
+    """
+    O fuso da pessoa, e não o da máquina: a data entra no ID, e um servidor em UTC
+    daria outro ID à mesma reunião da noite. None, o da máquina, se não há fuso
+    registrado ou se o sistema não tem a tabela de fusos (Windows sem `tzdata`).
+    """
+    nome = (yamlio.ler_yaml(repo / "runtime/policies/quotas.yaml") or {}).get("timezone")
+    try:
+        return ZoneInfo(str(nome)) if nome else None
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 # --------------------------------------------------------------------------- #
@@ -44,7 +58,7 @@ _KLIP = re.compile(r"coletas/(\d{4}-\d\d-\d\d)/\1_KLIP_[a-z0-9-]+-(\d\d)(\d\d)(\
 _KLIP_ATE_3_0 = re.compile(r"coletas/(\d{4}-\d\d-\d\d)/(\d\d)-(\d\d)-(\d\d)_[^/]+_([0-9a-f]{8})\.md")
 
 
-def _klip_caminho(rel: str) -> tuple[str, _dt.datetime] | None:
+def _klip_caminho(rel: str, fuso) -> tuple[str, _dt.datetime] | None:
     m = _KLIP.fullmatch(rel) or _KLIP_ATE_3_0.fullmatch(rel)
     if not m:
         return None
@@ -76,12 +90,13 @@ def _klip_ler(texto: str, link) -> tuple[str, str] | None:
 _TAWK = re.compile(r"notas/\d{4}-\d\d-\d\d_[^/]*_([0-9a-z]{6,10})\.md")
 
 
-def _tawk_caminho(rel: str) -> tuple[str, _dt.datetime] | None:
+def _tawk_caminho(rel: str, fuso) -> tuple[str, _dt.datetime] | None:
     m = _TAWK.fullmatch(rel)
     if not m:
         return None
     try:
-        return m.group(1), _dt.datetime.fromtimestamp(int(m.group(1), 36) / 1000)
+        quando = _dt.datetime.fromtimestamp(int(m.group(1), 36) / 1000, fuso)
+        return m.group(1), quando.replace(tzinfo=None)
     except (ValueError, OverflowError, OSError):
         return None
 
@@ -268,10 +283,10 @@ def _puxar_app(repo: Path, ident: Identidade, app: str, cfg: dict,
     url = endereco(str(cfg["url"]))
     copia = _Copia(repo, app, url, perguntar=False)
     desde = _dt.date.fromisoformat(str(cfg["since"]))
-    pagina = _pagina(url)
+    pagina, fuso = _pagina(url), _fuso(repo)
 
     for rel, versao in copia.atualizar() or []:
-        lido = do_caminho(rel)
+        lido = do_caminho(rel, fuso)
         if not lido or lido[1].date() < desde:
             continue
         a = Arquivo(lido[0], lido[1], rel, versao)
@@ -305,7 +320,7 @@ def _puxar_app(repo: Path, ident: Identidade, app: str, cfg: dict,
             fm["id"] = eid
             # A hora da captura, e não a de agora: duas máquinas geram o mesmo arquivo.
             fm["created_at"] = fm["updated_at"] = (
-                a.quando.astimezone(_dt.timezone.utc).strftime(_FMT))
+                a.quando.replace(tzinfo=fuso).astimezone(_dt.timezone.utc).strftime(_FMT))
             path = repo / "inbox" / f"{entidades.nome_base(fm)}.md"
         fm["capture"] = {"key": f"{app}:{a.chave}", "version": versao, "body": ""}
         yamlio.escrever(path, fm, corpo)

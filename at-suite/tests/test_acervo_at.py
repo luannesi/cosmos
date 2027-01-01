@@ -8,6 +8,7 @@ intenção, não um critério de aceitação: reescreva a spec, não force o tes
 """
 from __future__ import annotations
 
+import datetime
 import pytest
 
 from harness import AGENT, CLOUD, HUMAN, WORKER, events, find_entity, frontmatter, git
@@ -765,8 +766,9 @@ def test_at31_bitemporality(repo, cosmos):
                 "--field", "valor=100", "--valid-from", "2026-01-01",
                 identity=HUMAN, expect_ok=True).json()["id"]
 
+    daqui_a_um_ano = (datetime.date.today() + datetime.timedelta(days=366)).isoformat()
     futuro = cosmos("source", "create", "--title", "Orçamento previsto",
-                   "--valid-from", "2027-01-01", identity=HUMAN, expect_ok=True).json()["id"]
+                   "--valid-from", daqui_a_um_ano, identity=HUMAN, expect_ok=True).json()["id"]
     agora = cosmos("search", "Orçamento", "--format", "json",
                   identity=HUMAN, expect_ok=True).json()
     assert futuro not in str(agora), "entidade com `valid_from` futuro não é vigente"

@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import os
 import shutil
 import subprocess
+import sys
 
 import pytest
+import yaml
 
 from harness import AGENT, CLI, HUMAN, events, find_entity, frontmatter, git
 
@@ -218,3 +221,105 @@ def test_sensivel_deixa_o_titulo_fora_do_nome(repo, cosmos, klip):
     klip.coleta()
     [i] = puxar(cosmos)["new"]
     assert find_entity(repo, i).name == f"{i}.md"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="TZ não muda o fuso do processo no Windows")
+def test_o_id_nao_depende_do_fuso_da_maquina(repo, cosmos, tawk, monkeypatch):
+    """23h30 em São Paulo já é o dia seguinte num servidor em UTC."""
+    quotas = repo / "runtime/policies/quotas.yaml"
+    quotas.write_text(quotas.read_text(encoding="utf-8") + "timezone: America/Sao_Paulo\n",
+                      encoding="utf-8")
+    git(repo, "add", "-A"); git(repo, "commit", "-qm", "fuso", identity=HUMAN)
+    noite = dt.datetime(2026, 12, 31, 2, 30, tzinfo=dt.timezone.utc)
+    tawk.reuniao(notas="ok", criada=int(noite.timestamp() * 1000))
+    ligar(cosmos, tawk, "tawk", "--since", "2026-12-01")
+    monkeypatch.setenv("TZ", "UTC")
+    [i] = puxar(cosmos)["new"]
+    assert i.startswith("INB-20261230-")
+    assert str(frontmatter(find_entity(repo, i))["created_at"]).startswith("2026-12-31")
+
+
+# --------------------------------------------------------------------------- #
+# captura na chegada: o workflow `capture`                                     #
+# --------------------------------------------------------------------------- #
+
+@pytest.fixture
+def na_nuvem(repo, cosmos, tmp_path):
+    """Roda o passo do workflow num clone, como o GitHub Actions faria."""
+    remoto = tmp_path / "r.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remoto)], check=True)
+    git(repo, "remote", "add", "origin", str(remoto))
+    n = 0
+
+    def rodar() -> subprocess.CompletedProcess:
+        nonlocal n
+        n += 1
+        cosmos("sync", identity=HUMAN, expect_ok=True)
+        la, temp = tmp_path / f"runner{n}", tmp_path / f"temp{n}"
+        temp.mkdir()
+        subprocess.run(["git", "clone", "-q", str(remoto), str(la)], check=True)
+        wf = yaml.safe_load((la / ".github/workflows/capture.yml").read_text(encoding="utf-8"))
+        [passo] = [p for p in wf["jobs"]["capture"]["steps"] if p.get("name") == "capture"]
+        bin_ = temp / "bin"
+        bin_.mkdir()
+        (bin_ / "python").symlink_to(sys.executable)
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "COSMOS_"))}
+        env |= {k: v for k, v in passo["env"].items() if "${{" not in v}
+        env |= {"CAPTURE_TOKEN": "segredo-de-teste", "RUNNER_TEMP": str(temp),
+                "PATH": f"{bin_}{os.pathsep}{env['PATH']}",
+                "GIT_CONFIG_GLOBAL": os.devnull}
+        return subprocess.run(["bash", "-c", passo["run"]], cwd=la, env=env,
+                              capture_output=True, text=True, encoding="utf-8", timeout=180)
+
+    return rodar
+
+
+so_linux = pytest.mark.skipif(sys.platform != "linux", reason="o workflow roda em ubuntu-latest")
+
+
+def test_workflow_nasce_desligado_e_ignora_o_aviso(repo):
+    texto = (repo / ".github/workflows/capture.yml").read_text(encoding="utf-8")
+    assert yaml.safe_load(texto)["jobs"]["capture"]["if"] == "vars.COSMOS_CAPTURE == 'on'"
+    assert "github.event" not in texto and "client_payload" not in texto
+
+
+@so_linux
+def test_workflow_traz_e_entrega(repo, cosmos, klip, na_nuvem):
+    ligar(cosmos, klip, "klip")
+    klip.coleta()
+    p = na_nuvem()
+    assert p.returncode == 0, p.stdout + p.stderr
+    assert "klip: 1 novos" in p.stdout and "Dormir" not in p.stdout + p.stderr
+    cosmos("sync", identity=HUMAN, expect_ok=True)
+    [item] = (repo / "inbox").glob("INB-*.md")
+    assert puxar(cosmos)["new"] == [], "o computador não repete o que a nuvem trouxe"
+    assert "segredo-de-teste" not in git(repo, "log", "-p").stdout
+    assert cosmos("validate", identity=HUMAN).ok
+    assert "klip: 0 novos" in na_nuvem().stdout
+
+
+@so_linux
+def test_workflow_falha_a_vista(cosmos, klip, na_nuvem):
+    p = na_nuvem()
+    assert p.returncode == 1 and "nenhum app ligado" in p.stdout
+    ligar(cosmos, klip, "klip")
+    shutil.move(klip.pasta, klip.pasta.with_name("sumiu"))
+    p = na_nuvem()
+    assert p.returncode == 1 and "::error::klip" in p.stdout
+
+
+@so_linux
+def test_chave_do_workflow_chega_ao_git(repo):
+    wf = yaml.safe_load((repo / ".github/workflows/capture.yml").read_text(encoding="utf-8"))
+    texto = wf["jobs"]["capture"]["steps"][-1]["run"]
+    ajudante = texto.split("GIT_CONFIG_VALUE_0='", 1)[1].split("'", 1)[0]
+    env = {**os.environ, "GIT_CONFIG_COUNT": "1", "GIT_TERMINAL_PROMPT": "0",
+           "GIT_CONFIG_KEY_0": "credential.https://github.com.helper",
+           "GIT_CONFIG_VALUE_0": ajudante, "CAPTURE_TOKEN": "segredo-de-teste"}
+
+    def pedir(servidor: str) -> str:
+        return subprocess.run(["git", "credential", "fill"], env=env, capture_output=True, text=True,
+                              input=f"protocol=https\nhost={servidor}\nusername=eu\n\n").stdout
+
+    assert "password=segredo-de-teste" in pedir("github.com")
+    assert "segredo-de-teste" not in pedir("example.invalid")
