@@ -20,7 +20,10 @@ const SITUACOES = {
   review: "Em revisão", done: "Concluída", cancelled: "Cancelada", active: "Ativo", planned: "Planejado",
   proposed: "Proposta", approved: "Aprovada", rejected: "Rejeitada", pending: "Pendente", raw: "Por processar",
   archived: "Arquivado", decided: "Decidida", paused: "Em pausa", open: "Aberto", closed: "Encerrado", registered: "Registrada",
-  running: "Rodando", completed: "Terminou", failed: "Não terminou", abandoned: "Interrompida",
+  running: "Rodando", completed: "Terminou", failed: "Não terminou", abandoned: "Interrompida", claimed: "Reservada", reset: "Recomeçada",
+  awaiting_approval: "Esperando aprovação", idea: "Ideia", resolved: "Resolvida", mitigating: "Sendo tratado", materialized: "Aconteceu",
+  delivered: "Entregue", accepted: "Aceita", analyzed: "Analisada", superseded: "Substituída", verified: "Verificada", expired: "Vencida",
+  candidate: "Candidata", consolidated: "Consolidada", canonical: "Consolidada",
 };
 const MATURIDADE = { draft: "Rascunho", active: "Em desenvolvimento", canonical: "Consolidada", superseded: "Substituída" };
 const ELOS = { cita: "Cita", projeto: "Faz parte de", fonte: "Tem como fonte", foco: "Foco da semana", supersedes: "Substitui",
@@ -44,7 +47,8 @@ let tema = guardado("tema", TEMAS, "sistema");
 let dados = null;
 let copia = null;                   // o que ainda não saiu deste computador
 let porId = new Map();
-const filtro = { q: "", area: null, tipo: "", situacao: "tudo" };
+const filtro = { q: "", area: null, tipo: "", situacao: "tudo", periodo: "" };
+let entendido = [];                 // palavra escrita -> a parecida que existe no cérebro
 let achados = null;                 // Map id -> trecho, quando há busca
 let mapa = null;
 let numeroBusca = 0;
@@ -188,15 +192,24 @@ function mostrar(mudouTela = false) {
 
 // ----------------------------------------------------------- lista e busca
 
-const semFiltros = () => Object.assign(filtro, { area: null, tipo: "", situacao: "tudo" });
+function guardarAchados(r) {
+  achados = r && new Map(r.itens.map(a => [a.id, a.trecho]));
+  entendido = r ? Object.entries(r.entendido) : [];
+}
+const semFiltros = () => Object.assign(filtro, { area: null, tipo: "", situacao: "tudo", periodo: "" });
 const porOrdem = (a, b) => a.ordem - b.ordem || (a.prazo || "9") .localeCompare(b.prazo || "9") || b.atualizado.localeCompare(a.atualizado);
 const abertos = () => dados.itens.filter(i => i.grupo);
 const paraHoje = () => URGENTE.flatMap(g => dados.itens.filter(i => i.grupo === g).sort(porOrdem));
+
+// O último movimento, contado em dias até hoje.
+const PERIODOS = [["7", "Últimos 7 dias"], ["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"], ["365", "Último ano"]];
+const noPeriodo = it => it.dia && Date.parse(dados.hoje) - Date.parse(it.dia) < +filtro.periodo * 86400000;
 
 function passa(it) {
   return (achados ? achados.has(it.id) : it.no_mapa || !!it.grupo)      // automações só pela busca
     && (filtro.area === null || (filtro.area ? it.areas.includes(filtro.area) : !it.area))
     && (!filtro.tipo || it.tipo === filtro.tipo)
+    && (!filtro.periodo || noPeriodo(it))
     && (filtro.situacao === "tudo" || (filtro.situacao === "hoje" ? URGENTE.includes(it.grupo)
       : filtro.situacao === "aberto" ? !!it.grupo : it.parado));
 }
@@ -244,7 +257,8 @@ const nadaAqui = texto => el("div", { class: "vazio" }, el("p", {}, texto),
 function resultados(itens, escolhido) {
   if (!itens.length) return [nadaAqui(`Nada com “${filtro.q}”. A busca olha títulos e conteúdo; tente outra palavra`)];
   const ordem = [...achados.keys()];
-  return secoes([["Encontrados", itens.sort((a, b) => ordem.indexOf(a.id) - ordem.indexOf(b.id))]], escolhido);
+  const aviso = entendido.length > 0 && el("p", { class: "meta aviso-busca" }, `Nada com ${entendido.map(([a]) => `“${a}”`).join(" nem ")}. Mostrando ${entendido.map(([, b]) => b.map(p => `“${p}”`).join(" ou ")).join(" e ")}`);
+  return [aviso, ...secoes([["Encontrados", itens.sort((a, b) => ordem.indexOf(a.id) - ordem.indexOf(b.id))]], escolhido)].filter(Boolean);
 }
 
 function campoBusca(aoMudar) {
@@ -257,7 +271,7 @@ function campoBusca(aoMudar) {
     try {
       const r = filtro.q ? await pedir(`/api/busca?q=${encodeURIComponent(filtro.q)}`) : null;
       if (n !== numeroBusca) return;          // chegou depois de outra mais nova
-      achados = r && new Map(r.map(a => [a.id, a.trecho]));
+      guardarAchados(r);
       aoMudar();
     } catch (e) { avisar(e.message); }
   };
@@ -436,7 +450,8 @@ function filtros(aoMudar) {
           onclick: () => { filtro.situacao = v; montar(); aoMudar(); } }, t)),
       seletor("Tipo", "tipo", "", [["", "Todos os tipos"], ...tipos]),
       ...(areasEmUso().length ? [seletor("Área", "area", null, [["", "Todas as áreas"],
-        ...areasEmUso().map(a => [a.slug, a.titulo]), ...(semArea ? [["*", "Sem área"]] : [])])] : []));
+        ...areasEmUso().map(a => [a.slug, a.titulo]), ...(semArea ? [["*", "Sem área"]] : [])])] : []),
+      seletor("Período", "periodo", "", [["", "Qualquer data"], ...PERIODOS]));
     if (foco >= 0) chips.children[foco]?.focus();
   };
   montar();
@@ -456,7 +471,10 @@ function caixaMapa(aoMudar) {
     el("ul", { class: "legenda" }, ...legenda.map(([m, t]) => el("li", {}, simbolo(m), t)), el("li", {}, "Centro: mais recente")),
     el("div", { class: "controles" }, botaoIcone("minus", "Afastar", () => mapa.zoom(1 / 1.4)),
       botaoIcone("plus", "Aproximar", () => mapa.zoom(1.4)), botaoIcone("maximize", "Mostrar tudo", () => mapa.enquadrar()))));
+  const dica = el("p", { class: "meta dica-mapa", hidden: true }, "Os números são itens por área e período. Aproxime ou escolha uma área para ver cada um");
+  caixa.insertBefore(dica, disco.nextSibling);
   mapa = new Mapa(disco, {
+    aoAgrupar: sim => { dica.hidden = !sim; },
     aoEscolher: id => ir(`item/${id}`),
     aoFiltrarArea: slug => { filtro.area = filtro.area === slug ? null : slug; aoMudar(); },
     aoCentro: () => { filtro.situacao = filtro.situacao === "hoje" ? "tudo" : "hoje"; aoMudar(); },
@@ -513,7 +531,7 @@ function telaMapa() {
   const lista = el("div", { class: "ao-lado" });
   const mudou = () => {
     f?.refazer();
-    const filtrado = achados || filtro.area !== null || filtro.tipo || filtro.situacao !== "tudo";
+    const filtrado = achados || filtro.area !== null || filtro.tipo || filtro.periodo || filtro.situacao !== "tudo";
     const itens = dados.itens.filter(passa), hoje = paraHoje();
     const nome = filtro.area ? nomeArea(filtro.area) : filtro.area === "" && "Sem área";
     lista.replaceChildren(
@@ -558,7 +576,7 @@ async function carregarItem(id, lugar, fechar, focar) {
   const mudarArea = v => escolher(id, { area: v }, v ? `Área: ${nomes[v]}` : "Área retirada");
   const areaCampo = it.areas.length < 2 && it.tipo !== "inbox" && !it.caminho.startsWith("runtime/") && (it.area_propria in nomes) && seletor("Área", nomes, it.area_propria, mudarArea);
   const ficha = it.tipo === "task" ? [
-    ["Situação", seletor("Situação", DE_TAREFA, it.situacao, v => escolher(id, { situacao: v }, `Situação: ${SITUACOES[v].toLowerCase()}`))],
+    ["Situação", seletor("Situação", deTarefa(), it.situacao, v => escolher(id, { situacao: v }, `Situação: ${SITUACOES[v].toLowerCase()}`))],
     ["Prazo", el("button", { class: "campo", type: "button", onclick: () => abrirAdiar(it) }, it.prazo ? el("span", {}, `${dataCurta(it.prazo)}, `, el("span", { class: it.grupo === "atrasado" && "atrasado" }, quando(it.prazo))) : "Sem prazo", icone("calendar"))],
     ["Repete", (it.prazo || it.repete) && seletor("Repete", REPETE, it.repete, v => escolher(id, { repete: v }, v ? `Repete: ${REPETE[v].toLowerCase()}` : "Não repete mais"))],
     ["Prioridade", seletor("Prioridade", PRIORIDADES, it.prioridade || "normal", v => escolher(id, { prioridade: v }, `Prioridade: ${PRIORIDADES[v].toLowerCase()}`))],
@@ -765,10 +783,9 @@ function cartaoAparelhos() {
 
 // ------------------------------------------------------------- agir
 
-const ENCERRADAS = ["done", "completed", "cancelled", "archived"];
 const PRIORIDADES = { critical: "Crítica", high: "Alta", normal: "Normal", low: "Baixa" };
 // Sem "Bloqueada": bloqueio pede um motivo, e quem o grava é o runtime. Se a tarefa já estiver assim, aparece.
-const DE_TAREFA = Object.fromEntries(["todo", "backlog", "ready", "in_progress", "review", "done", "cancelled"].map(s => [s, SITUACOES[s]]));
+const deTarefa = () => Object.fromEntries(dados.situacoes_da_tarefa.filter(s => s !== "blocked").map(s => [s, SITUACOES[s]]));
 const isoMais = n => { const d = dia(dados.hoje); d.setDate(d.getDate() + n); return d.toLocaleDateString("sv-SE"); };       // AAAA-MM-DD no fuso daqui
 const segunda = () => isoMais(((8 - dia(dados.hoje).getDay()) % 7) || 7);
 const dataCurta = iso => dia(iso).toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" }).replace(/\./g, "");
@@ -850,7 +867,7 @@ dAdiar.addEventListener("click", e => { if (e.target === dAdiar) dAdiar.close();
 
 // O que se faz com cada tipo. A primeira ação é a principal.
 function acoesDe(it) {
-  if (it.tipo === "task" && !ENCERRADAS.includes(it.situacao)) return [["Concluir", () => concluir(it), "check"], [it.prazo ? "Adiar" : "Dar prazo", () => abrirAdiar(it)]];
+  if (it.tipo === "task" && !dados.finais.includes(it.situacao)) return [["Concluir", () => concluir(it), "check"], [it.prazo ? "Adiar" : "Dar prazo", () => abrirAdiar(it)]];
   if (it.tipo === "task") return [["Reabrir", () => mudar(it.id, { situacao: "todo" }, "Tarefa reaberta")]];
   if (it.tipo === "habit" && it.situacao === "active" && !registradoHoje(it)) return [["Registrar hoje", () => registrar(it), "check"]];
   if (it.tipo === "inbox" && it.grupo) return [["Decidir", () => { atualTriagem = it.id; ir("triagem"); }]];
@@ -1012,8 +1029,7 @@ async function atualizar() {
     avisar(null);
     if (d.igual) return;
     if (filtro.q) {
-      const r = await pedir(`/api/busca?q=${encodeURIComponent(filtro.q)}`);
-      achados = new Map(r.map(a => [a.id, a.trecho]));
+      guardarAchados(await pedir(`/api/busca?q=${encodeURIComponent(filtro.q)}`));
     }
     dados = d;
     porId = new Map(d.itens.map(i => [i.id, i]));

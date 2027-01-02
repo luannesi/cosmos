@@ -1,6 +1,6 @@
 # Acervo — especificação
 
-**Versão:** 1.7
+**Versão:** 1.8
 **Idioma normativo:** PT-BR
 **Documentos irmãos:** [Runtime](runtime.md) · [Integração com o Claude Code](integracao-claude-code.md)
 
@@ -495,7 +495,7 @@ O predicado `contradicts` é o que justifica a tabela. Duas decisões incompatí
 | `habit` | `active`, `paused`, `archived` |
 | `review` | `active`, `archived` |
 
-A CLI **MUST** recusar outro valor e dizer quais existem: um valor inventado deixaria o item pendente para sempre, sem aviso. Num arquivo editado à mão, é aviso do validador. Os tipos fora da tabela têm a situação gravada pelo runtime (§7.4).
+A CLI **MUST** recusar outro valor e dizer quais existem: um valor inventado deixaria o item pendente para sempre, sem aviso. Num arquivo editado à mão, é aviso do validador. Os tipos fora da tabela têm a situação gravada pelo runtime (§7.4). A tabela, a validação e o painel usam uma lista só; um teste confere que esta tabela é igual a ela.
 
 `done`, `completed`, `cancelled` e `archived` tiram o item das pendências: ele sai das listagens e dos números de projeto e de área.
 
@@ -883,6 +883,12 @@ Query → BM25 + Graph + Wiki + Area/Project State + Decisions → Context Build
 
 **Contrato de reconstrução.** Todo índice é derivado: `cosmos index rebuild` reconstrói `indexes/`, `graph/` e qualquer índice da camada episódica a partir dos arquivos, e a mesma consulta devolve o mesmo conjunto antes e depois (AT-33). Disto segue a regra que o contrato anterior deixava implícita: **nenhum dado existe apenas no índice**. Um índice que não seja reconstruível é um banco primário disfarçado, e o argumento inteiro de usar Markdown em Git como fonte cai junto com ele.
 
+**Erro de digitação.** A palavra que existe no cérebro vale como foi escrita. A que não está em lugar nenhum vale pela mais parecida que existe: uma letra a mais, a menos, trocada ou fora de ordem, a partir de 4 letras; dois erros, a partir de 8. Entre as parecidas, as que têm as mesmas letras vêm antes (`corida` é corrida, não comida). Palavra com número não se corrige. A resposta **MUST** dizer o que foi entendido (`understood_as` na CLI, um aviso no painel): quem busca precisa saber que a palavra escrita não existe.
+
+**Filtros.** `cosmos search` aceita `--area`, `--type`, `--since` e `--until`. O período pega o que já existia e foi mexido nele: atualizado a partir de `--since` e criado até `--until`. Área ou tipo que não existe é recusado, e não devolvido como lista vazia.
+
+**Só o que mudou é relido.** A CLI e o painel **MAY** guardar o que cada arquivo dizia em `.git/cosmos-lidos.jsonl`, e o usam só enquanto data e tamanho do arquivo forem os mesmos. Arquivo gravado há menos de 2 segundos não entra, porque pode mudar de novo sem mudar de data. Esse arquivo não vai ao Git, fica na máquina e pode ser apagado sem perda. Com 3.000 itens, abrir o painel e buscar **SHOULD** levar menos de 1 segundo.
+
 **Consulta temporal.** `cosmos search --as-of <data>` e `cosmos context --as-of <data>` resolvem cada entidade pela vigência de §7.1 — `valid_from <= data` e (`valid_to` vazio ou `> data`) — e não pelo registro mais recente. Sem a flag, vale o vigente hoje.
 
 ## 16. Context Builder
@@ -1161,7 +1167,7 @@ cosmos conflict list | resolve <id> --keep <lado>   # §17.3 ordem 6; limpa `con
 cosmos inbox add                             # ingestão externa: nasce external_source (§14.1)
 cosmos inbox connect <app> <url> [--since <data>] | disconnect <app> | pull   # capturas de outros apps (§14.2)
 cosmos context --agent|--task|--source|--executor [--as-of <data>] [--budget <tokens>]
-cosmos search "q" [--as-of <data>] | index rebuild
+cosmos search "q" [--as-of <data>] [--area A] [--type T] [--since D] [--until D] | index rebuild
 cosmos area create <slug> | sync [<slug>] | show <slug> | list | archive <slug> | unarchive <slug>
 cosmos area rename <slug> [<novo>] [--title]  # §9.2: o nome antigo continua a valer
 cosmos person log <PER-id> --text "…" [--date]  # registro datado (§7.3.2)

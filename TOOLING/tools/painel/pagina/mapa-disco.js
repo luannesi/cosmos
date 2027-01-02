@@ -9,6 +9,7 @@ const VAO = 0.035;                  // entre fatias
 const ABERTURA = 0.2;               // no alto, onde ficam os nomes das faixas
 export const URGENTE = ["atrasado", "hoje", "aprovacao", "proposta"];
 const COR = { atrasado: "danger", hoje: "warning", aprovacao: "warning", proposta: "warning" };
+const MUITOS = 600, PERTO = 1.8, SOLTOS = 8;      // acima disto, com o disco longe, os itens viram contagem por área e período
 const PASSO = 17, FILEIRA = 14;     // espaço de um item, no arco e no raio
 
 // Divide a volta entre as fatias: proporcional ao tamanho, com um mínimo legível.
@@ -54,7 +55,7 @@ export function arranjar(itens, ligacoes, areas, hoje) {
   const peso = FAIXAS.map((_, b) => 0.07 + 0.72 * [...nos.values()].filter(n => n.faixa === b).length / (nos.size || 1));
   let raio = 260, bordas, cabe = false;
   while (!cabe) {
-    const miolo = Math.min(70, raio * 0.26);
+    const miolo = Math.max(Math.min(70, raio * 0.26), raio * 0.2);
     let soma = 0;
     bordas = [miolo, ...peso.map(p => { soma += p; return Math.sqrt(miolo ** 2 + (raio ** 2 - miolo ** 2) * soma); })];
     cabe = usadas.every(f => FAIXAS.every((_, b) => {
@@ -84,7 +85,8 @@ export function arranjar(itens, ligacoes, areas, hoje) {
 }
 
 export class Mapa {
-  constructor(caixa, { aoEscolher, aoFiltrarArea, aoCentro }) {
+  constructor(caixa, { aoEscolher, aoFiltrarArea, aoCentro, aoAgrupar }) {
+    this.aoAgrupar = aoAgrupar;
     this.aoEscolher = aoEscolher; this.aoFiltrarArea = aoFiltrarArea; this.aoCentro = aoCentro;
     this.tela = document.createElement("canvas");
     this.tela.tabIndex = 0;
@@ -103,12 +105,34 @@ export class Mapa {
   dados(itens, ligacoes, areas, hoje, paraHoje) {
     this.arranjo = arranjar(itens, ligacoes, areas, hoje);
     this.paraHoje = paraHoje;
+    this.contar();
     this.tela.setAttribute("aria-label",
       `Mapa com ${itens.length} itens em ${this.arranjo.fatias.length} fatias, uma por área. A lista mostra os mesmos itens.`);
     if (this.vista && this.mexeu) this.desenhar(); else this.enquadrar();
   }
 
-  mostrar({ passa, escolhido, area = null }) { this.passa = passa; this.escolhido = escolhido; this.area = area; this.desenhar(); }
+  mostrar({ passa, escolhido, area = null }) {
+    this.passa = passa; this.escolhido = escolhido; this.area = area;
+    this.contar();
+    this.desenhar();
+  }
+
+  // Quantos itens que passam no filtro há em cada pedaço do disco.
+  contar() {
+    this.celulas = new Map(); this.total = 0;
+    for (const n of this.arranjo?.nos.values() ?? []) if (this.passa(n.it)) {
+      const f = this.arranjo.fatias.find(x => n.a >= x.de && n.a <= x.ate), chave = f.slug + "/" + n.faixa;
+      const c = this.celulas.get(chave) ?? { f, b: n.faixa, n: 0, urgentes: [] };
+      c.n++; n.celula = c;
+      if (URGENTE.includes(n.it.grupo)) c.urgentes.push(n);
+      this.total++; this.celulas.set(chave, c);
+    }
+  }
+
+  // O que pede atenção continua à vista; se for muito num lugar só, entra na contagem, com a cor dela.
+  solto(n) { return URGENTE.includes(n.it.grupo) && n.celula?.urgentes.length <= SOLTOS; }
+
+  get agrupado() { return this.total > MUITOS && this.vista.k < this.inteiro * PERTO; }
 
   medir() {
     const { clientWidth: l, clientHeight: a } = this.tela;
@@ -151,7 +175,9 @@ export class Mapa {
     if (!this.arranjo || !this.vista) return null;
     const p = this.noMundo(px, py);
     let melhor = null, perto = 14 / this.vista.k;
+    const juntos = this.agrupado;
     for (const n of this.arranjo.nos.values()) {
+      if (juntos && !this.solto(n) && n.it.id !== this.escolhido) continue;
       const d = Math.hypot(n.x - p.x, n.y - p.y);
       if (d < perto && (this.passa(n.it) || n.it.id === this.escolhido)) { perto = d; melhor = n; }
     }
@@ -178,6 +204,7 @@ export class Mapa {
   }
 
   pintar() {
+    if (this.vista && this.arranjo) this.aoAgrupar?.(this.agrupado);
     const { c, vista: v, arranjo } = this;
     if (!v || !arranjo || !this.largura) return;
     const estilo = getComputedStyle(document.documentElement);
@@ -228,8 +255,10 @@ export class Mapa {
       }
     };
     const fora = n => !(escolhido ? n === escolhido || vizinhos.has(n) : this.passa(n.it));
+    const juntos = this.agrupado, solto = n => !juntos || n === escolhido || vizinhos.has(n) || this.solto(n);
+    if (juntos) this.agrupar(cx, cy, fonte, cor);
     c.globalAlpha = 0.16;
-    for (const n of arranjo.nos.values()) if (fora(n)) marca(n);
+    if (!juntos) for (const n of arranjo.nos.values()) if (fora(n)) marca(n);
     c.globalAlpha = 1;
     if (escolhido) {
       c.strokeStyle = cor("accent"); c.lineWidth = 1.5; c.beginPath();
@@ -239,7 +268,7 @@ export class Mapa {
       }
       c.stroke();
     }
-    for (const n of arranjo.nos.values()) if (!fora(n)) marca(n);
+    for (const n of arranjo.nos.values()) if (!fora(n) && solto(n)) marca(n);
     for (const n of new Set([escolhido, this.sobre])) if (n) {
       c.beginPath(); c.arc(X(n.x), Y(n.y), 12 * t, 0, VOLTA); c.strokeStyle = cor(n === escolhido ? "accent" : "text"); c.lineWidth = 2; c.stroke();
     }
@@ -271,6 +300,29 @@ export class Mapa {
     const nome = n => escrever(n.it.titulo, X(n.x), Y(n.y) - 18 * t, cor("text"));
     if (escolhido) nome(escolhido);
     if (this.sobre && this.sobre !== escolhido) nome(this.sobre);
+  }
+
+  // De longe, com itens demais: mais escuro é mais cheio, e o número diz quantos.
+  agrupar(cx, cy, fonte, cor) {
+    const { c, vista: v, arranjo } = this, maior = Math.max(...[...this.celulas.values()].map(x => x.n));
+    c.textAlign = "center"; c.textBaseline = "middle"; c.font = `400 13px ${fonte}`;
+    for (const { f, b, n, urgentes } of this.celulas.values()) {
+      const dentro = arranjo.bordas[b] * v.k + 1, fora = arranjo.bordas[b + 1] * v.k - 1;
+      c.beginPath(); c.arc(cx, cy, fora, f.de, f.ate); c.arc(cx, cy, dentro, f.ate, f.de, true); c.closePath();
+      c.globalAlpha = 0.06 + 0.24 * Math.sqrt(n / maior); c.fillStyle = cor("text-2"); c.fill(); c.globalAlpha = 1;
+      const meio = (dentro + fora) / 2, a = (f.de + f.ate) / 2, texto = String(n);
+      if (fora - dentro < 18 || (f.ate - f.de) * meio < c.measureText(texto).width + 8) continue;
+      const x = cx + meio * Math.cos(a), y = cy + meio * Math.sin(a);
+      const escrever = (s, y, tinta) => {
+        c.lineWidth = 4; c.lineJoin = "round"; c.strokeStyle = cor("surface"); c.strokeText(s, x, y);
+        c.fillStyle = cor(tinta); c.fillText(s, x, y);
+      };
+      const atrasado = urgentes.some(u => u.it.grupo === "atrasado"), varios = urgentes.length > SOLTOS;
+      if (varios && fora - dentro > 34) {
+        escrever(texto, y - 8, "text");
+        escrever(`${atrasado ? "▲" : "◆"} ${urgentes.length}`, y + 8, atrasado ? "danger" : "warning");
+      } else escrever(varios ? `${atrasado ? "▲" : "◆"} ${n}` : texto, y, varios ? atrasado ? "danger" : "warning" : "text");
+    }
   }
 
   // Nome da área acompanhando a borda; na metade de baixo, virado para continuar legível.

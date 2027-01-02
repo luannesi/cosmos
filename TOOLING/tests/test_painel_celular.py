@@ -180,7 +180,7 @@ def test_item_preso_ao_computador_nao_vai_ao_celular(repo, par):
     assert "titulo-intimo" not in json.dumps(est) + json.dumps(celular("GET", "/api/saude", chave=chave)[1])
     assert celular("GET", f"/api/item?id={segredo}", chave=chave)[0] == 404
     assert celular("POST", "/api/acao", {"id": segredo, "acao": "mudar", "area": ""}, chave=chave)[0] == 404
-    assert [a["id"] for a in celular("GET", "/api/busca?q=palavra", chave=chave)[1]] == [nota]
+    assert [a["id"] for a in celular("GET", "/api/busca?q=palavra", chave=chave)[1]["itens"]] == [nota]
     assert len(computador("GET", "/api/estado")[1]["itens"]) == 2
 
 

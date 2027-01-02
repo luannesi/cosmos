@@ -98,8 +98,8 @@ def test_versao_muda_so_quando_o_cerebro_muda(repo):
 def test_busca_no_conteudo_sem_acento_com_trecho(repo):
     nota = _gravar(repo, "wiki", _id("NTE", "A"), "palavra " * 20 + "sobre a MEMÓRIA do sono")
     achados = Leitor(repo).buscar("memoria sono")
-    assert achados[0]["id"] == nota and "MEMÓRIA" in achados[0]["trecho"]
-    assert Leitor(repo).buscar("memoria ausente") == []
+    assert achados["itens"][0]["id"] == nota and "MEMÓRIA" in achados["itens"][0]["trecho"]
+    assert Leitor(repo).buscar("memoria ausente")["itens"] == []
 
 
 def test_dobrar_mantem_o_tamanho():
