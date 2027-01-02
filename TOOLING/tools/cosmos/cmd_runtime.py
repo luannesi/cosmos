@@ -9,10 +9,11 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
-from . import (assinatura, entidades, gateway, gitops, guarda, ids, ledger, notificacao, operacao, risco,
+from . import (agentes, assinatura, entidades, gateway, gitops, guarda, ids, ledger, notificacao, operacao, risco, rotinas,
                saude, workflows, yamlio)
 from .cmd_acervo import commit, impede_envio
 from .migracao import suportado
@@ -229,13 +230,16 @@ def cmd_model_list(repo: Path, args) -> None:
     saida([dict(m, enabled=m.get("budget_source") in habilitadas) for m in reg])
 
 
+def acoes_de_hoje(repo: Path) -> int:
+    hoje = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    return sum(1 for e in ledger.ler(repo) if e.get("ts", "").startswith(hoje)
+               and not str(e.get("actor", "")).startswith("human:"))
+
+
 def cmd_quota_status(repo: Path, ident: Identidade, args) -> None:
     quotas = policies(repo, "quotas.yaml").get("global", {})
     maximo = int(quotas.get("max_autonomous_actions_per_day", 0))
-    hoje = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
-    usadas = sum(1 for e in ledger.ler(repo)
-                 if e.get("ts", "").startswith(hoje)
-                 and not str(e.get("actor", "")).startswith("human:"))
+    usadas = acoes_de_hoje(repo)
     excedida = usadas >= maximo
     if excedida and quotas.get("on_exceeded") == "degrade_to_propose":
         with operacao.Operacao(repo):
@@ -737,6 +741,48 @@ def cmd_handoff_close(repo: Path, ident: Identidade, args) -> None:
 # automações, gatilhos, guard, status                                           #
 # --------------------------------------------------------------------------- #
 
+def cmd_agent_gravar(repo: Path, ident: Identidade, args) -> None:
+    """§8.5: o registro é protegido, e dar limites a um agente é da pessoa."""
+    if not ident.eh_humano:
+        raise ErroCosmos("só o proprietário cria ou muda um agente (§8.5)", "policy")
+    feito = agentes.gravar(repo, _ator(ident), args, getattr(args, "agente", ""))
+    evt(repo, ident, action=f"agent.{args.sub}", entity_id=feito["id"], risk_class="A4")
+    commit(repo, ident, f"{'cria' if args.sub == 'create' else 'muda'} {feito['id']}")
+    saida(feito)
+
+
+def cmd_automation_rodar(repo: Path, ident: Identidade, args) -> None:
+    """`due` roda o que está no horário; `run` roda uma agora, para experimentar (§29.1)."""
+    exigir_ativo(repo)
+    if aplicar_drift(repo, ident)["status"] == "broken":
+        raise ErroCosmos("toolchain `broken`: nada autônomo roda (§31)", "policy")
+    cota = policies(repo, "quotas.yaml").get("global", {})
+    maximo = int(cota.get("max_autonomous_actions_per_day") or 0)
+    so_propor = bool(maximo) and acoes_de_hoje(repo) >= maximo
+    agora = rotinas.agora_da_pessoa(repo, getattr(args, "now", None))
+    saida(rotinas.rodar_vencidas(repo, ident, agora, so_propor) if args.sub == "due"
+          else rotinas.rodar_uma(repo, ident, args.id, agora, so_propor))
+
+
+def cmd_automation_agendar(repo: Path) -> None:
+    saida(agentes.agendamento(repo, shutil.which("claude")))
+
+
+def cmd_automation_ligar(repo: Path, ident: Identidade, args) -> None:
+    path, fm, corpo = entidades.carregar(repo, args.id)
+    fm.update(enabled=args.sub == "enable", updated_at=ids.agora(), updated_by=_ator(ident))
+    if fm["enabled"]:
+        fm["enabled_at"] = ids.agora()          # o que passou enquanto estava desligada não roda
+    yamlio.escrever(path, fm, corpo)
+    evt(repo, ident, action=f"automation.{args.sub}", entity_id=args.id, risk_class="A2")
+    commit(repo, ident, f"{'liga' if fm['enabled'] else 'desliga'} {args.id}")
+    saida({"id": args.id, "enabled": fm["enabled"]})
+
+
+def cmd_run_responder(repo: Path, ident: Identidade, args) -> None:
+    saida(rotinas.responder(repo, ident, args.id, args.numero, args.sub == "accept", getattr(args, "reason", "") or ""))
+
+
 ESCADA = ["shadow", "propose", "auto_notify", "auto"]
 
 
@@ -769,6 +815,12 @@ def cmd_automation(repo: Path, ident: Identidade, args) -> None:
             raise ErroCosmos(
                 "§28: automação que executa A3 não passa de `propose` — efeito "
                 "sobre terceiros sempre passa pelo humano", "policy")
+        if fm.get("agent") and proximo != "propose":
+            if proximo == "auto":
+                raise ErroCosmos("§28.4: uma rotina com agente sempre avisa do que fez; `auto_notify` é o limite", "policy")
+            if not rotinas.pode_subir(repo, args.id):
+                raise ErroCosmos("§28.4: para fazer sozinha, a rotina precisa de cinco vezes seguidas com tudo "
+                                 "aceito como ela propôs", "policy")
         fm["mode"] = proximo
     elif args.sub == "demote":
         fm["mode"] = ESCADA[max(ESCADA.index(atual) - 1, 0)]
@@ -790,6 +842,8 @@ def cmd_trigger(repo: Path, ident: Identidade, args) -> None:
         if not alvo:
             raise ErroCosmos(f"automação `{args.id}` não existe", "reference")
         fm, _ = yamlio.ler(alvo)
+        if fm.get("agent"):
+            raise ErroCosmos(f"`{args.id}` tem um agente; rode com `cosmos automation run {args.id}`", "semantic")
         modo = fm.get("mode", "shadow")
         wf = fm.get("workflow") or fm.get("name") or ""
 

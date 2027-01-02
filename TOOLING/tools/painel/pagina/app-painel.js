@@ -8,10 +8,10 @@ const TIPOS = {
   task: "Tarefa", project: "Projeto", decision: "Decisão", source: "Fonte", approval: "Aprovação",
   automation: "Automação", document: "Documento", meeting: "Reunião", risk: "Risco", milestone: "Marco",
   deliverable: "Entrega", dependency: "Dependência", deadline: "Prazo", inbox: "Captura", tec: "Registro técnico",
-  note: "Nota", person: "Pessoa", habit: "Hábito", run: "Execução", handoff: "Passagem", session: "Sessão", event: "Evento", review: "Revisão",
+  note: "Nota", person: "Pessoa", habit: "Hábito", run: "Rotina", handoff: "Passagem", session: "Sessão", event: "Evento", review: "Revisão",
 };
 const GRUPOS = [
-  ["atrasado", "Atrasado"], ["hoje", "Vence hoje"], ["aprovacao", "Esperando sua aprovação"], ["tarefa", "Tarefas"],
+  ["atrasado", "Atrasado"], ["hoje", "Vence hoje"], ["aprovacao", "Esperando sua aprovação"], ["proposta", "Propostas das rotinas"], ["tarefa", "Tarefas"],
   ["habito", "Hábitos para hoje"],
   ["inbox", "Caixa de entrada"], ["decisao", "Decisões em aberto"], ["rascunho", "Notas em rascunho"],
 ];
@@ -20,6 +20,7 @@ const SITUACOES = {
   review: "Em revisão", done: "Concluída", cancelled: "Cancelada", active: "Ativo", planned: "Planejado",
   proposed: "Proposta", approved: "Aprovada", rejected: "Rejeitada", pending: "Pendente", raw: "Por processar",
   archived: "Arquivado", decided: "Decidida", paused: "Em pausa", open: "Aberto", closed: "Encerrado", registered: "Registrada",
+  running: "Rodando", completed: "Terminou", failed: "Não terminou", abandoned: "Interrompida",
 };
 const MATURIDADE = { draft: "Rascunho", active: "Em desenvolvimento", canonical: "Consolidada", superseded: "Substituída" };
 const ELOS = { cita: "Cita", projeto: "Faz parte de", fonte: "Tem como fonte", foco: "Foco da semana", supersedes: "Substitui",
@@ -580,6 +581,7 @@ async function carregarItem(id, lugar, fechar, focar) {
     el("div", { class: "cabeca" }, el("div", {}, fechar && el("p", { class: "meta" }, TIPOS[it.tipo] ?? it.tipo), titulo), fechar),
     el("dl", { class: "ficha" }, ...ficha.flatMap(([k, v]) => [el("dt", {}, k), el("dd", { class: v.classList?.contains("campo") && "editavel" }, v)])),
     fechar && acoes.length > 0 && el("div", { class: "acoes" }, ...acoes.map(([t, f, ic]) => el("button", { class: "secundario", type: "button", onclick: aoGravar(f) }, ic && icone(ic), t))),
+    blocoPropostas(it),
     !repetido && it.corpo.trim() && markdown(it.corpo, elo),
     ...[...porTipo].map(([t, ls]) => bloco(t, ls.map(l => l.para))),
     bloco("Citado por", chegam.map(l => l.de)),
@@ -686,6 +688,7 @@ async function telaSaude(mesma) {
       hoje.length > 5 && el("button", { class: "discreto", type: "button", onclick: verTudo }, `Ver os ${hoje.length}`)),
     el("div", { class: "pilha" }, cartao("Focos da semana", ...(focos().length ? focos().map(i => linha(i)) : []),
       el("p", { class: "meta" }, `${dados.semana.revisao ? `Última revisão ${quando(dados.semana.dia)}. ` : ""}${focos().length ? "" : "Para revisar a semana e escolher até três focos, use /semana no Claude"}`)),
+      s.rotinas.length > 0 && cartao("Rotinas", ...s.rotinas.map(linhaRotina)),
       habitos.length > 0 && cartao("Hábitos da semana", ...habitos.map(i => {
       const { this_week: feitos, times_per_week: vezes } = i.resumo;
       return el("div", { class: "habito" }, botaoFazer(i), el("button", { class: "nome", type: "button", onclick: () => ir(`item/${i.id}`) }, i.titulo),
@@ -695,7 +698,7 @@ async function telaSaude(mesma) {
     el("details", { class: "resto", open: restoAberto, ontoggle: e => { restoAberto = e.target.open; } }, el("summary", {}, "Áreas, reuniões, decisões e verificações"),
       el("div", { class: "cockpit" }, ...[
       s.areas.length > 0 && cartaoAreas(s.areas),
-      ...[["Reuniões", "meeting"], ["Decisões", "decision"], ["Rotinas", "automation"]].map(([t, tipo]) => [t, recentes(tipo)])
+      ...[["Reuniões", "meeting"], ["Decisões", "decision"]].map(([t, tipo]) => [t, recentes(tipo)])
         .filter(([, l]) => l.length).map(([t, l]) => cartao(t, ...l.map(i => linha(i)))),
       s.sugestoes.length > 0 && el("section", { class: "cartao duplo" }, el("h2", {}, "Talvez falem da mesma coisa"), ...s.sugestoes.slice(0, 4).map(g => el("div", { class: "par" },
         linha(porId.get(g.de)), linha(porId.get(g.para)), el("p", { class: "meta" }, `Em comum: ${g.termos.join(", ")}`)))),
@@ -851,7 +854,47 @@ function acoesDe(it) {
   if (it.tipo === "task") return [["Reabrir", () => mudar(it.id, { situacao: "todo" }, "Tarefa reaberta")]];
   if (it.tipo === "habit" && it.situacao === "active" && !registradoHoje(it)) return [["Registrar hoje", () => registrar(it), "check"]];
   if (it.tipo === "inbox" && it.grupo) return [["Decidir", () => { atualTriagem = it.id; ir("triagem"); }]];
+  if (it.tipo === "run" && it.propostas) {
+    const ns = it.propostas.filter(p => p.status === "pending").map(p => p.n);
+    if (ns.length > 1) return [[`Aceitar as ${ns.length}`, () => responder(it.id, ns, true)], ["Recusar todas", () => responder(it.id, ns, false)]];
+  }
   return [];
+}
+
+// ---------------------------------------------------------------- rotinas
+const responder = (id, ns, sim) => agir(id, sim ? "aceitar" : "recusar", { numeros: ns.join() },
+  ns.length > 1 ? `${ns.length} propostas ${sim ? "aceitas" : "recusadas"}` : sim ? "Proposta aceita" : "Proposta recusada");
+const RESPOSTAS = { accepted: "Aceita", declined: "Recusada", applied: "Feita pela rotina", expired: "Substituída por uma execução mais nova",
+  refused: "Fora do que a rotina pode", shadow: "Só registrada, em teste" };
+function frase(p) {
+  const de = p.id ? `“${porId.get(p.id)?.titulo ?? p.id}”` : "";
+  const prazo = p.due_date ? dataCurta(p.due_date.slice(0, 10)) : "";
+  return { "task.create": `Criar a tarefa “${p.title}”${prazo && `, para ${prazo}`}`, "task.reschedule": `Mudar o prazo de ${de} para ${prazo}`,
+    "task.prioritize": `Prioridade de ${de}: ${(PRIORIDADES[p.priority] ?? "").toLowerCase()}`, "task.done": `Concluir ${de}`,
+    "note.create": `Guardar a nota “${p.title}”`, "inbox.archive": `Arquivar a captura ${de}` }[p.action] ?? `Uma ação que ela não tem${p.action ? ` (${p.action})` : ""}`;
+}
+function blocoPropostas(it) {
+  if (!it.propostas?.length) return null;
+  return el("section", { class: "propostas", "aria-label": "Propostas" }, el("h3", {}, "Propostas"), ...it.propostas.map(p => {
+    const espera = p.status === "pending", alvo = porId.has(p.result || p.id) && (p.result || p.id);
+    return el("div", { class: "proposta" }, el("div", {}, el("p", {}, frase(p)),
+      (p.why || p.body) && el("p", { class: "meta" }, [p.why, p.body].filter(Boolean).join(" · ").slice(0, 400)),
+      !espera && el("p", { class: "meta" }, [RESPOSTAS[p.status] ?? p.status, p.reason].filter(Boolean).join(": "))),
+      el("div", { class: "elos" }, alvo && el("button", { class: "elo", type: "button", onclick: () => ir(`item/${alvo}`) }, "Ver item"),
+        espera && el("button", { class: "secundario", type: "button", "aria-label": `Recusar: ${frase(p)}`, onclick: aoGravar(() => responder(it.id, [p.n], false)) }, "Recusar"),
+        espera && el("button", { class: "secundario", type: "button", "aria-label": `Aceitar: ${frase(p)}`, onclick: aoGravar(() => responder(it.id, [p.n], true)) }, "Aceitar")));
+  }));
+}
+const DIAS_EN = { mon: "seg", tue: "ter", wed: "qua", thu: "qui", fri: "sex", sat: "sáb", sun: "dom" };
+const horarioClaro = h => h.replace("daily", "todo dia").replace(/mon|tue|wed|thu|fri|sat|sun/g, d => DIAS_EN[d]).replace("-", " a ").replace(/,/g, ", ").replace(/ (?=\d)/, ", ");
+const diaEHora = iso => { const d = new Date(iso); return `${quando(d.toLocaleDateString("sv-SE"))}, ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`; };
+function linhaRotina(r) {
+  const u = r.ultima;
+  const fez = u && [SITUACOES[u.situacao], u.esperam > 0 && plural(u.esperam, "proposta espera", "propostas esperam"), u.feitas > 0 && plural(u.feitas, "feita", "feitas")].filter(Boolean).join(", ");
+  return el("div", { class: "linha" }, icone(!r.ligada ? "circle" : r.faltou ? "triangle-alert" : "circle-check", r.ligada ? (r.faltou ? "atencao" : "ok") : ""),
+    el("button", { class: "abrir", type: "button", onclick: () => ir(`item/${u?.id && porId.has(u.id) ? u.id : r.id}`) }, el("span", { class: "texto" }, el("span", { class: "titulo" }, r.nome),
+      el("span", { class: "meta" }, [r.ligada ? horarioClaro(r.horario) : "Desligada", r.proxima && `próxima ${diaEHora(r.proxima)}`].filter(Boolean).join(" · ")),
+      el("span", { class: "meta" }, u ? `Última ${diaEHora(u.quando)}: ${fez}${u.motivo ? `. ${u.motivo}` : ""}` : "Ainda não rodou"))));
 }
 
 // ---------------------------------------------------------------- triagem

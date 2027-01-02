@@ -15,7 +15,7 @@ import datetime as _dt
 import json
 from pathlib import Path
 
-from . import areas, captura, entidades, episodico, ids, semana, yamlio
+from . import agentes, areas, captura, entidades, episodico, ids, semana, yamlio
 from .repo import cfg_repo
 
 ORCAMENTO = 8000            # tokens, estimados em quatro caracteres cada
@@ -41,6 +41,7 @@ def _agenda(lidos: list[dict], hoje: str) -> dict:
         "due_today": [linha(f) for f in com_prazo if str(f["due_date"])[:10] == hoje],
         "open_decisions": dos("decision", "proposed", "analyzed"),
         "pending_approvals": dos("approval", "pending"),
+        "routines": agentes.para_a_agenda(lidos),
         "inbox": sum(f.get("type") == "inbox" and entidades.pendente_no_inbox(f, citados) for f in lidos),
     }
 

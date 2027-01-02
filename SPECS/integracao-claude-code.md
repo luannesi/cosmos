@@ -235,6 +235,8 @@ qual agente de área avalia e em que modo de maturidade a automação está.
 Nunca execute ação além do que `cosmos trigger fire` autorizar.
 ```
 
+Uma rotina com agente (Runtime §29.1) não usa este caminho: o agendador do sistema operacional chama `cosmos automation due`, e é o kit que chama `claude -p`, sem ferramentas e numa pasta vazia.
+
 O comando é determinístico e decide (kill-switch, cota, dedup, maturidade); o modelo só executa o passo autorizado. O registro da tarefa agendada na plataforma é um passo manual feito numa sessão Claude: `cosmos automation sync` imprime o prompt e o cron de cada AUT ativa e o usuário (ou o agente, com aprovação A2) cria a tarefa agendada correspondente. `deadline`, `project_state_change` e `lease_expired` são avaliados por uma tarefa agendada `cosmos trigger scan` a cada 4 h por padrão (A0 até decidir; frequência definida no onboarding; o worker local, quando ligado, faz o mesmo scan a cada loop); `inbox_item` e `file_change` pela próxima sessão ou pelo worker local; `calendar_event`/`message` entram na Fase 7 com o adapter de canal.
 
 ### 5.3 Subagentes

@@ -9,11 +9,12 @@ recusaria.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import sys
 import textwrap
 from pathlib import Path
 
-from . import (captura, cmd_acervo as acervo, cmd_runtime as runtime, contexto, episodico, gitops, grafo, ids,
+from . import (agentes, captura, cmd_acervo as acervo, cmd_runtime as runtime, contexto, episodico, gitops, grafo, ids,
                indice, ledger, migracao, operacao, repeticao)
 from .repo import ErroCosmos, Identidade, achar_repo
 
@@ -34,14 +35,15 @@ DO_DIA = {
     "source": "materiais de fora", "document": "documentos e anexos", "search": "", "context": "",
     "panel": "", "map": "", "undo": "", "status": "", "validate": "", "health": "", "commit": "", "sync": "",
     "conflict": "", "pause": "", "resume": "", "approval": "aprovações que esperam você",
-    "automation": "o que roda sozinho", "handoff": "trabalho passado de uma conversa a outra",
+    "automation": "rotinas, o que roda sozinho", "agent": "agentes que você cria", "run": "execuções e o que propuseram", "handoff": "trabalho passado de uma conversa a outra",
     "init": "", "onboarding": "", "upgrade": "", "backup": "", "restore": "", "vault": "", "index": "", "key": "",
 }
 
 # Operações que um tipo de entidade tem além de create|update|show|list.
 OPERACOES = {
     "approval": ("approve", "reject", "verify"),
-    "automation": ("promote", "demote", "sync"),
+    "automation": ("run", "due", "schedule", "enable", "disable", "promote", "demote", "sync"),
+    "run": ("accept", "decline"),
     "handoff": ("close",),
     "task": ("claim", "release", "done"),
     "person": ("log",),
@@ -97,7 +99,14 @@ def _parser_de_entidade(sub, tipo: str) -> None:
                    help="inclui o que terminou e as áreas arquivadas")
     for nome in OPERACOES.get(tipo, ()):
         q = s.add_parser(nome)
-        q.add_argument("id", nargs="?" if (tipo, nome) == ("automation", "sync") else None)
+        if nome not in ("due", "schedule"):
+            q.add_argument("id", nargs="?" if (tipo, nome) == ("automation", "sync") else None)
+        if nome == "due":
+            q.add_argument("--now", type=dt.datetime.fromisoformat, help=argparse.SUPPRESS)
+        if tipo == "run":
+            q.add_argument("numero", nargs="+", type=int, help="o número da proposta; pode ser mais de um")
+            if nome == "decline":
+                q.add_argument("--reason", help="o agente lê, para não insistir")
         if tipo == "approval":
             q.add_argument("--note")
         if nome == "log":
@@ -260,7 +269,17 @@ def _parser_do_runtime(sub) -> None:
     p.add_argument("--task", required=True); p.add_argument("--to", required=True)
     p.add_argument("--objective"); p.add_argument("--depth"); p.add_argument("--risk")
 
-    s = _grupo(sub, "agent", "agentes registrados")
+    s = _grupo(sub, "agent", DO_DIA["agent"])
+    for nome in ("create", "update"):
+        q = s.add_parser(nome)
+        if nome == "update":
+            q.add_argument("agente")
+        q.add_argument("--name"); q.add_argument("--area", help="só os itens desta área; vazio tira o limite")
+        q.add_argument("--reads", help="o que ele lê: " + ", ".join(agentes.LEITURAS))
+        q.add_argument("--proposes", help="o que pode propor: " + ", ".join(agentes.ACOES))
+        q.add_argument("--coordinates", help="agentes que rodam antes dele, e cujo relatório ele lê")
+        q.add_argument("--instructions", help="o que você quer dele, com as suas palavras; `-` lê da entrada padrão")
+        q.add_argument("--schedule", help="`daily 08:00`, `mon-fri 08:00` ou `mon,thu 18:30`")
     q = s.add_parser("list"); q.add_argument("--kind"); q.add_argument("--capability")
     q.add_argument("--id")
     s.add_parser("show").add_argument("agente")
@@ -344,8 +363,15 @@ def _entidade(repo: Path, ident: Identidade, args) -> None:
         ("person", "log"): lambda r, i, a: acervo.cmd_log(r, i, tipo, a),
         ("habit", "log"): lambda r, i, a: acervo.cmd_log(r, i, tipo, a),
         ("risk", "eval"): lambda r, _i, a: runtime.cmd_risk_eval(r, a),
+        ("run", "accept"): runtime.cmd_run_responder,
+        ("run", "decline"): runtime.cmd_run_responder,
+        ("automation", "run"): runtime.cmd_automation_rodar,
+        ("automation", "due"): runtime.cmd_automation_rodar,
+        ("automation", "schedule"): lambda r, _i, a: runtime.cmd_automation_agendar(r),
+        ("automation", "enable"): runtime.cmd_automation_ligar,
+        ("automation", "disable"): runtime.cmd_automation_ligar,
         **{("approval", s): runtime.cmd_approval for s in OPERACOES["approval"]},
-        **{("automation", s): runtime.cmd_automation for s in OPERACOES["automation"]},
+        **{("automation", s): runtime.cmd_automation for s in ("promote", "demote", "sync")},
     }
     if (tipo, sub) in proprias:
         proprias[tipo, sub](repo, ident, args)
@@ -406,6 +432,8 @@ def _agent(repo: Path, ident: Identidade, args) -> None:
         runtime.cmd_agent_sync(repo, ident, args)
     elif args.sub == "run":
         runtime.cmd_agent_run(repo, ident, args)
+    elif args.sub in ("create", "update"):
+        runtime.cmd_agent_gravar(repo, ident, args)
     else:
         acervo.saida(next((a for a in runtime.registry(repo) if a["id"] == args.agente), {}))
 
@@ -421,7 +449,7 @@ def _model(repo: Path, ident: Identidade, args) -> None:
 
 def _texto_da_entrada(args) -> None:
     """`--body -` e `--text -` leem o texto da entrada padrão (Acervo §21)."""
-    for campo in ("body", "text"):
+    for campo in ("body", "text", "instructions"):
         if getattr(args, campo, None) == "-":
             bruto = sys.stdin.buffer.read().decode("utf-8-sig")
             setattr(args, campo, bruto.replace("\r\n", "\n").rstrip("\n"))
@@ -444,7 +472,8 @@ def main(argv: list[str] | None = None) -> int:
     if not (leitura or getattr(args, "sub", None) in ("show", "list")):
         migracao.exigir_formato_suportado(repo)
 
-    if c in SEM_OPERACAO or c in TIPOS and args.sub in ("show", "list", "prepare"):
+    if c in SEM_OPERACAO or c in TIPOS and args.sub in ("show", "list", "prepare") \
+            or c == "automation" and args.sub in ("run", "due", "schedule"):
         return _executar(repo, ident, args)
     with operacao.Operacao(repo, devolver=c not in CUIDAM_DE_SI) as op:
         op.aceita_segredo = args.allow_secret
