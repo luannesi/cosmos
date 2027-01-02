@@ -29,6 +29,7 @@ Abra a IA na pasta do **cérebro**.
 | Guardar algo sem pensar em organização | `/captura` |
 | Organizar o que guardou | `/triagem` |
 | Saber o que pede atenção hoje | `/dia` |
+| Rever a semana e escolher os focos da próxima | `/semana` |
 | Encerrar e guardar o que a conversa produziu | `/fim` |
 | Escrever uma ideia que vale manter | `/nota` |
 | Registrar uma decisão, uma reunião ou uma tarefa | `/decidi`, `/reuniao`, `/tarefas` |
@@ -50,6 +51,7 @@ Para ver tudo no navegador, rode `bin/cosmos panel` na pasta do cérebro. No Win
 | `projects/`, `tasks/` | o que tem fim |
 | `decisions/`, `meetings/` | decisões e conversas |
 | `people/`, `habits/` | pessoas e hábitos, com registros por dia |
+| `reviews/` | revisões da semana |
 | `resources/`, `archive/` | apoio e o que ficou inativo |
 
 Algo não funcionou? Veja [solução de problemas](../GUIDES/troubleshooting.md).

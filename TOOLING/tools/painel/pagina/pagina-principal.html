@@ -28,6 +28,8 @@
   <symbol id="i-square-check-big" viewBox="0 0 24 24"><path d="M21 10.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h12.5" /><path d="m9 11 3 3L22 4" /></symbol>
   <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
   <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /></symbol>
+  <symbol id="i-cloud-upload" viewBox="0 0 24 24"><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></symbol>
   <symbol id="i-archive" viewBox="0 0 24 24"><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></symbol>
 </svg>
 <!-- Marcas dos itens, as mesmas formas do mapa -->
@@ -46,8 +48,10 @@
 <dialog id="captura" aria-labelledby="captura-titulo">
   <form method="dialog">
     <h2 id="captura-titulo">Capturar</h2>
-    <label for="captura-texto">Ideia, tarefa ou link, do jeito que vier</label>
+    <div class="chips" id="captura-tipo" role="group" aria-label="O que guardar"></div>
+    <label for="captura-texto" id="captura-rotulo">Ideia, tarefa ou link, do jeito que vier</label>
     <textarea id="captura-texto" rows="6" maxlength="20000"></textarea>
+    <div class="chips" id="captura-prazo" role="group" aria-label="Prazo" hidden></div>
     <p id="captura-erro" class="erro" role="alert" hidden></p>
     <div class="acoes">
       <button type="button" class="secundario" id="captura-cancelar">Cancelar</button>

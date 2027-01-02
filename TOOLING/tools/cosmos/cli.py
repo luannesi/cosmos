@@ -14,7 +14,7 @@ import textwrap
 from pathlib import Path
 
 from . import (captura, cmd_acervo as acervo, cmd_runtime as runtime, contexto, episodico, gitops, grafo, ids,
-               indice, ledger, migracao, operacao)
+               indice, ledger, migracao, operacao, repeticao)
 from .repo import ErroCosmos, Identidade, achar_repo
 
 TIPOS = sorted(ids.PREFIXOS)
@@ -30,7 +30,7 @@ CUIDAM_DE_SI = {"commit", "sync", "upgrade"}
 # O que se usa no dia, na ordem da ajuda. O resto existe, e a ajuda o lista numa linha (§21.2).
 DO_DIA = {
     "task": "tarefas", "note": "notas", "inbox": "capturas a triar", "decision": "decisões",
-    "project": "projetos", "area": "", "person": "pessoas", "habit": "hábitos", "meeting": "reuniões",
+    "project": "projetos", "area": "", "person": "pessoas", "habit": "hábitos", "review": "revisão da semana", "meeting": "reuniões",
     "source": "materiais de fora", "document": "documentos e anexos", "search": "", "context": "",
     "panel": "", "map": "", "undo": "", "status": "", "validate": "", "health": "", "commit": "", "sync": "",
     "conflict": "", "pause": "", "resume": "", "approval": "aprovações que esperam você",
@@ -83,6 +83,14 @@ def _parser_de_entidade(sub, tipo: str) -> None:
         if tipo == "habit":
             q.add_argument("--times-per-week", dest="times_per_week", type=int,
                            choices=range(1, 8), help="padrão: 7, todo dia")
+        if tipo == "task":
+            q.add_argument("--repeat", help="ao concluir, nasce a próxima: " + ", ".join(repeticao.PERIODOS)
+                           + "; vazio deixa de repetir")
+        if tipo == "review":
+            q.add_argument("--focus", action="append", help="item em foco na próxima semana; até três")
+    if tipo == "review":
+        s.add_parser("prepare").add_argument("--days", type=int, default=7, choices=range(1, 93), metavar="DIAS",
+                                             help="tamanho do período, até hoje (padrão: 7)")
     s.add_parser("show").add_argument("id")
     q = s.add_parser("list"); q.add_argument("--area")
     q.add_argument("--all", dest="todas", action="store_true",
@@ -326,6 +334,7 @@ def _entidade(repo: Path, ident: Identidade, args) -> None:
         ("task", "claim"): runtime.cmd_task_claim,
         ("task", "release"): runtime.cmd_task_release,
         ("task", "done"): acervo.cmd_task_done,
+        ("review", "prepare"): acervo.cmd_review_prepare,
         ("session", "open"): runtime.cmd_session,
         ("session", "close"): runtime.cmd_session,
         ("handoff", "close"): runtime.cmd_handoff_close,
@@ -432,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     if not (leitura or getattr(args, "sub", None) in ("show", "list")):
         migracao.exigir_formato_suportado(repo)
 
-    if c in SEM_OPERACAO or c in TIPOS and args.sub in ("show", "list"):
+    if c in SEM_OPERACAO or c in TIPOS and args.sub in ("show", "list", "prepare"):
         return _executar(repo, ident, args)
     with operacao.Operacao(repo, devolver=c not in CUIDAM_DE_SI) as op:
         op.aceita_segredo = args.allow_secret

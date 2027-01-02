@@ -46,6 +46,21 @@ registros ficam em `## Registros`, no próprio arquivo, e você pode corrigi-los
 O nome da pessoa aparece no nome do arquivo e, por isso, no histórico do Git. Para evitar, crie a
 ficha com `--sensitive yes`.
 
+## Tarefas que se repetem
+
+```bash
+bin/cosmos task create --title "Pagar o condomínio" --due-date 2026-03-10 --repeat monthly
+```
+
+Ao concluir, a próxima nasce com o prazo seguinte. Valem `daily`, `weekdays`, `weekly`, `biweekly`,
+`monthly`, `quarterly` e `yearly`. Adiar mexe só na vez atual: a conta do dia 10 adiada para o dia 15
+volta no dia 10 do mês seguinte. Cancelar a tarefa encerra a série.
+
+## Revisão da semana
+
+`/semana` mostra o que andou, o que parou e o que vem, e guarda até três focos para a semana seguinte.
+Os focos aparecem no início da conversa, no `/dia` e no painel enquanto estiverem em aberto.
+
 ## Políticas e automações
 
 Os arquivos em `metadata/policies/`, `runtime/policies/`, `runtime/agents/`, `runtime/automations/` e

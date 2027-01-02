@@ -42,6 +42,7 @@ def _lista(titulo: str, itens: list, limite: int, comando: str) -> str:
 def _agenda(agenda: dict) -> list[str]:
     return [
         f"Hoje é {agenda.get('today')}.",
+        _lista("Focos da semana", agenda.get("focus", []), 3, "review list"),
         _lista("Tarefas vencidas", agenda.get("overdue", []), 12, "task list"),
         _lista("Tarefas de hoje", agenda.get("due_today", []), 12, "task list"),
         _lista("Decisões em aberto", agenda.get("open_decisions", []), 8, "decision list"),

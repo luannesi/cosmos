@@ -15,7 +15,7 @@ import datetime as _dt
 import json
 from pathlib import Path
 
-from . import areas, captura, entidades, episodico, ids, yamlio
+from . import areas, captura, entidades, episodico, ids, semana, yamlio
 from .repo import cfg_repo
 
 ORCAMENTO = 8000            # tokens, estimados em quatro caracteres cada
@@ -36,6 +36,7 @@ def _agenda(lidos: list[dict], hoje: str) -> dict:
                         and f.get("status") not in ids.ENCERRADAS), key=lambda f: str(f["due_date"]))
     return {
         "today": hoje,
+        "focus": semana.focos(lidos, hoje),
         "overdue": [linha(f) for f in com_prazo if str(f["due_date"])[:10] < hoje],
         "due_today": [linha(f) for f in com_prazo if str(f["due_date"])[:10] == hoje],
         "open_decisions": dos("decision", "proposed", "analyzed"),

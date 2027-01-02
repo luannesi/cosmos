@@ -11,16 +11,17 @@ import datetime as _dt
 import difflib
 from functools import lru_cache
 
-from . import ids
+from . import ids, repeticao
 from .repo import ErroCosmos
 
 RISCOS = ("A0", "A1", "A2", "A3", "A4")
 NIVEIS = ("low", "medium", "high")
 
 DATAS = {"due_date", "start_date", "target_date", "date", "valid_from", "valid_to", "expires_at",
-         "decided_at", "requested_at"}
+         "decided_at", "requested_at", "repeat_from", "period_start", "period_end"}
 ESCOLHAS = {
     "priority": ("critical", "high", "normal", "low"),
+    "repeat": repeticao.PERIODOS,
     "execution": ("any", "cloud", "local"),
     "privacy": ("cloud_allowed", "local_only"),
     "authority": tuple(sorted(ids.AUTHORITY)),
@@ -46,7 +47,7 @@ POR_TIPO = {
     "task": {"priority", "parent_task", "milestone", "assigned_agent", "estimate", "start_date", "due_date",
              "depends_on", "blocks", "acceptance_criteria", "definition_of_ready", "definition_of_done",
              "risks", "autonomy", "risk_hint", "model_policy", "claimed_by", "lease_until", "current_run",
-             "blocked_reason"},
+             "blocked_reason", "repeat", "repeat_from", "repeat_day", "next_task"},
     "dependency": {"from", "relation", "to", "reason"},
     "risk": {"probability", "impact", "score", "mitigation", "contingency", "triggers"},
     "deliverable": {"due_date", "acceptance_criteria", "artifact_refs"},
@@ -55,6 +56,7 @@ POR_TIPO = {
     "deadline": {"due_date", "date"},
     "person": {"relationship", "birthday"},
     "habit": {"times_per_week"},
+    "review": {"focus", "period_start", "period_end"},
 }
 # O nome que a pessoa ou a IA escreve, e o campo que existe.
 APELIDOS = {
@@ -63,6 +65,8 @@ APELIDOS = {
     "titulo": "title", "título": "title", "projeto": "project", "project_id": "project", "area_id": "area",
     "areas": "other_areas", "contexto": "context", "alternativas": "alternatives", "resultado": "outcome",
     "aniversario": "birthday", "aniversário": "birthday", "parent": "parent_task",
+    "repete": "repeat", "repetir": "repeat", "recurrence": "repeat", "recorrencia": "repeat",
+    "recorrência": "repeat", "foco": "focus", "focos": "focus",
 }
 
 

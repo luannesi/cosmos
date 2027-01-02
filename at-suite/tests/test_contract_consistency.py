@@ -23,7 +23,7 @@ INTEGRACAO = SPECS / "integracao-claude-code.md"
 
 TIPOS = {"project", "task", "decision", "source", "approval", "automation",
          "handoff", "document", "meeting", "risk", "milestone", "deliverable", "inbox", "note",
-         "deadline", "dependency", "event", "tec", "person", "habit"}
+         "deadline", "dependency", "event", "tec", "person", "habit", "review"}
 
 
 def _cli_block(path: Path, sec: int) -> str:

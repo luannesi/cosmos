@@ -1,6 +1,6 @@
 # Acervo — especificação
 
-**Versão:** 1.5
+**Versão:** 1.6
 **Idioma normativo:** PT-BR
 **Documentos irmãos:** [Runtime](runtime.md) · [Integração com o Claude Code](integracao-claude-code.md)
 
@@ -131,6 +131,7 @@ cosmos-<classe>/
 ├── deadlines/             # DL
 ├── people/                # PER (§7.3.2)
 ├── habits/                # HAB (§7.3.2)
+├── reviews/               # REV (§7.3.3)
 ├── reports/               # relatórios (derived ou canonical, declarado)
 ├── archive/
 ├── metadata/
@@ -333,6 +334,7 @@ Outras restrições que o layout **MUST** respeitar para funcionar em todas as p
 | NTE | note | wiki/ |
 | PER | person | people/ |
 | HAB | habit | habits/ |
+| REV | review | reviews/ |
 | **RUN** | run (execução) | runtime/runs/ |
 | **APV** | approval | runtime/approvals/ |
 | **HND** | handoff | runtime/handoffs/ |
@@ -376,6 +378,15 @@ As duas são entidades comuns, com um acréscimo: **registros datados**, na seç
 - **Hábito:** `times_per_week`, de 1 a 7, com padrão 7. Conta um por dia, em semana que começa na segunda-feira. `status`: `active`, `paused` ou `archived`.
 - Último contato, dias feitos na semana e no mês são **calculados na leitura** e **MUST NOT** ser gravados.
 - `cosmos person log` e `cosmos habit log` são o caminho dos agentes. Registro com data futura é recusado.
+
+### 7.3.3 Revisão da semana (REV)
+
+Um segundo cérebro costuma ser abandonado quando acumula. A revisão é o momento de ver o conjunto e escolher pouco.
+
+- `cosmos review prepare [--days N]` **só lê**. Devolve, do período que termina hoje (padrão: 7 dias): o que foi concluído (`done`) e criado (`created`), as tarefas vencidas (`overdue`) e dos sete dias seguintes (`next_days`), projetos ativos e tarefas em andamento sem mudança há 14 dias ou mais (`stalled`), decisões em aberto, hábitos, a fila do inbox e a última revisão com a situação de cada foco (`last_review`). Um projeto anda quando algo dele anda.
+- A `REV` guarda o resultado: `period_start`, `period_end`, `focus` e o que a pessoa disse, no corpo. Sem `--title`, o título sai do período.
+- `focus` lista até três itens existentes. Os que continuam em aberto entram em `agenda.focus` do contexto (§16) por 14 dias depois do fim do período.
+- Os números do período são calculados na leitura e **MUST NOT** ser gravados em campos.
 
 ### 7.4 Entidades operacionais (`runtime/`)
 
@@ -482,6 +493,7 @@ O predicado `contradicts` é o que justifica a tabela. Duas decisões incompatí
 | `inbox` | `raw`, `candidate`, `verified`, `consolidated`, `canonical`, `archived` |
 | `note`, `source`, `document`, `person` | `active`, `archived` |
 | `habit` | `active`, `paused`, `archived` |
+| `review` | `active`, `archived` |
 
 A CLI **MUST** recusar outro valor e dizer quais existem: um valor inventado deixaria o item pendente para sempre, sem aviso. Num arquivo editado à mão, é aviso do validador. Os tipos fora da tabela têm a situação gravada pelo runtime (§7.4).
 
@@ -495,6 +507,7 @@ Um valor que ninguém entende some das listas, do painel e do resumo do dia sem 
 |---|---|
 | `due_date`, `start_date`, `target_date`, `date`, `valid_from`, `valid_to`, `expires_at` | data ISO (`AAAA-MM-DD`, com hora opcional) |
 | `priority` | `critical`, `high`, `normal`, `low`; `medium` é gravado como `normal` |
+| `repeat` | `daily`, `weekdays`, `weekly`, `biweekly`, `monthly`, `quarterly`, `yearly` |
 | `execution` | `any`, `cloud`, `local` |
 | `health` | `green`, `yellow`, `red` |
 | `probability`; `impact` | `low`, `medium`, `high`; em `impact`, também `critical` |
@@ -566,6 +579,7 @@ assigned_agent: ""           # agente responsável por executar
 estimate: ""
 start_date: ""
 due_date: ""                 # data ISO; vazio = sem prazo. A CLI recusa valor que não seja data
+repeat: ""                   # §8.3.1; vazio = não se repete
 depends_on: []
 blocks: []
 acceptance_criteria: []
@@ -588,6 +602,17 @@ conflicts: []
 Invariantes: `done` é o único estado terminal de sucesso; `claimed_by` vazio ou `lease_until` expirado significa tarefa disponível; `has_conflict: true` bloqueia execução autônoma; `privacy: local_only` **MUST** implicar `execution: local` — o validador rejeita `local_only` com `execution: cloud|any`.
 
 **Concluir** (`cosmos task done`) grava `done`, limpa a reserva e o motivo de bloqueio e encerra como `completed` a execução em curso. Repetir não muda nada. `cosmos task release` é outra coisa: devolve a tarefa à fila.
+
+#### 8.3.1 Tarefa que se repete
+
+`repeat` diz de quanto em quanto tempo. Não há agendador: a próxima nasce quando esta é concluída, por `task done` ou por `status: done`, e no mesmo commit, de modo que desfazer leva as duas.
+
+- `--repeat` exige `due_date`. O prazo desse momento vira `repeat_from`, o dia da série. Para mudar o dia, informam-se os dois de novo.
+- O prazo da próxima é a primeira data da série depois de hoje, de `repeat_from` e do prazo atual. Quem atrasou três semanas recebe uma tarefa, e não três vencidas.
+- Adiar muda só a vez atual: a série continua no dia dela. Nos períodos de mês, um dia que o mês não tem vira o último dele, e volta ao normal no seguinte (`repeat_day`).
+- A próxima leva título, corpo (com as caixas desmarcadas), área, projeto, prioridade e os campos da pessoa. Não leva reserva, bloqueio, evidência, conflito nem relações.
+- A concluída guarda `next_task`. Reaberta e concluída de novo, não cria outra enquanto essa existir.
+- `cancelled` encerra a série.
 
 **Bloqueio e motivo.** `status: blocked` **MUST** vir acompanhado de `blocked_reason`; a notação `blocked(motivo)`, usada nestas specs e nos briefings, é a forma abreviada do par. Vocabulário fechado — ampliá-lo é mudança de schema:
 
@@ -1141,6 +1166,7 @@ cosmos area create <slug> | sync [<slug>] | show <slug> | list | archive <slug> 
 cosmos area rename <slug> [<novo>] [--title]  # §9.2: o nome antigo continua a valer
 cosmos person log <PER-id> --text "…" [--date]  # registro datado (§7.3.2)
 cosmos habit log <HAB-id> [--date] [--text]    # marca o dia; repetir não duplica
+cosmos review prepare [--days <n>]             # os fatos da semana; só lê (§7.3.3)
 cosmos undo <commit>…                         # §18.2: volta atrás em mudanças de itens
 cosmos map | panel                           # retrato do cérebro em HTML; painel local
 cosmos commit | sync                         # único caminho de commit e sincronização de agentes
@@ -1170,7 +1196,7 @@ Pontos que um implementador não conseguiria inferir da lista:
 
 - **`commit` e `sync` são do contrato, não do binding.** São o único caminho de commit e sincronização para agentes (Runtime §16): injetam os trailers **antes** do commit, recusam protected paths, exigem EVT correspondente e implementam a política de merge de §17.3 sem deixar marcador.
 - **A criação de entidade é genérica.** `cosmos <tipo> create|update|show|list` vale para todo tipo de §7.3, APV, AUT, HND e SRC inclusive. Promover, aprovar, expirar e fechar são operações do runtime (Runtime §38).
-- **`list` mostra o que está em aberto.** Ficam de fora o que terminou (§7.7) e o que é só de áreas arquivadas (§9.2); `--all` traz tudo. O inbox lista só o que ainda não foi tratado: nem arquivado, nem citado em `source_refs` por outro item. Tarefas vêm com `due_date`, `priority` e `project`, e o prazo mais próximo vem primeiro. As entidades de `runtime/` são listadas inteiras.
+- **`list` mostra o que está em aberto.** Ficam de fora o que terminou (§7.7) e o que é só de áreas arquivadas (§9.2); `--all` traz tudo. O inbox lista só o que ainda não foi tratado: nem arquivado, nem citado em `source_refs` por outro item. Tarefas vêm com `due_date`, `priority`, `project` e `repeat`, e o prazo mais próximo vem primeiro. As entidades de `runtime/` são listadas inteiras.
 - **Texto longo entra pela entrada padrão.** `--body -` e `--text -` leem o texto da entrada padrão, em UTF-8. É o caminho seguro para texto com várias linhas: um invólucro `.cmd` do Windows corta o argumento na primeira quebra de linha, sem erro.
 - **`policy set` não existe, e é deliberado.** Policies são protected paths editados por humano fora do caminho do modelo (§4.1). Não há comando de CLI que as escreva: se houvesse, ele seria o alvo óbvio de qualquer escalação.
 - **`promote` é o único caminho episódico → canônico, e é escrita comum.** Ele não tem privilégio: cria entidade pelo mesmo caminho de `cosmos <tipo> create`, com os mesmos trailers, o mesmo `guard` e o mesmo EVT. O que ele acrescenta é a proveniência (`origin: derived` e `source_refs` para o registro de origem) e o teto de `epistemic_status`. Um comando de promoção que escrevesse por fora seria a segunda via de escrita que §4.2 existe para impedir.
