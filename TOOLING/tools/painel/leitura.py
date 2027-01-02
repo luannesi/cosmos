@@ -389,7 +389,7 @@ class Leitor:
             f"{{n}} esperando há mais de {DIAS_INBOX} dias: faça a triagem", "Triagem em dia", acao="triagem")
         if rotinas:
             ver("Rotinas", [r["id"] for r in rotinas if r["faltou"]],
-                "{n} sem rodar no último horário: veja o motivo na rotina, ou se o computador está agendado (/agente no Claude)",
+                "{n} sem rodar ou sem terminar da última vez: veja o motivo na rotina, ou se o computador está agendado (/agente no Claude)",
                 "Todas rodaram no horário")
         ver("Notas soltas", [i["id"] for i in itens if i["tipo"] == "note" and i["id"] not in ligados
                              and not i["arquivado"]],
@@ -420,6 +420,8 @@ class Leitor:
                     faltou = bool(devia and desde < devia <= agora - agentes.FOLGA) and not any(
                         x.get("status") == "completed" and str(x.get("slot") or "") >= devia.isoformat(timespec="minutes") for x in runs)
             except (ValueError, ErroCosmos):
+                faltou = True
+            if fm.get("enabled") is True and r and r.get("status") == "failed":
                 faltou = True
             saida.append({"id": aid, "nome": str(fm.get("name") or aid), "horario": horario, "modo": str(fm.get("mode") or ""),
                           "ligada": fm.get("enabled") is True, "proxima": proxima, "faltou": faltou,

@@ -239,3 +239,14 @@ def test_palavra_de_item_so_do_computador_nao_aparece_no_celular(repo):
     gravar(repo, 2, "Outra nota")
     assert Leitor(repo).buscar("psiquiatrra")["entendido"] == {"psiquiatrra": ["psiquiatra"]}
     assert Leitor(repo, sem_locais=True).buscar("psiquiatrra") == {"itens": [], "entendido": {}}
+
+
+def test_rotina_que_falhou_da_ultima_vez_pede_atencao(repo):
+    """Sem esperar o próximo horário: falha com sinal de tudo certo enganaria."""
+    aut = gravar(repo, 1, "Guarda", pasta="runtime/automations", prefixo="AUT", name="Guarda", agent="agent.guarda", enabled=True,
+                 enabled_at=ids.agora(), schedule="daily 08:00", created_at=ids.agora())
+    for n, situacao in ((2, "completed"), (3, "failed")):
+        gravar(repo, n, "Rodada", pasta="runtime/runs", prefixo="RUN", status=situacao, agent="agent.guarda", automation=aut,
+               created_at=f"2026-09-30T0{n}:00:00Z")
+        r, = Leitor(repo).saude()["rotinas"]
+        assert (r["ultima"]["situacao"], r["faltou"]) == (situacao, situacao == "failed")

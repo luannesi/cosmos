@@ -908,10 +908,10 @@ const diaEHora = iso => { const d = new Date(iso); return `${quando(d.toLocaleDa
 function linhaRotina(r) {
   const u = r.ultima;
   const fez = u && [SITUACOES[u.situacao], u.esperam > 0 && plural(u.esperam, "proposta espera", "propostas esperam"), u.feitas > 0 && plural(u.feitas, "feita", "feitas")].filter(Boolean).join(", ");
-  return el("div", { class: "linha" }, icone(!r.ligada ? "circle" : r.faltou ? "triangle-alert" : "circle-check", r.ligada ? (r.faltou ? "atencao" : "ok") : ""),
+  return el("div", { class: "linha rotina" }, icone(!r.ligada ? "circle" : r.faltou ? "triangle-alert" : "circle-check", r.ligada ? (r.faltou ? "atencao" : "ok") : ""),
     el("button", { class: "abrir", type: "button", onclick: () => ir(`item/${u?.id && porId.has(u.id) ? u.id : r.id}`) }, el("span", { class: "texto" }, el("span", { class: "titulo" }, r.nome),
       el("span", { class: "meta" }, [r.ligada ? horarioClaro(r.horario) : "Desligada", r.proxima && `próxima ${diaEHora(r.proxima)}`].filter(Boolean).join(" · ")),
-      el("span", { class: "meta" }, u ? `Última ${diaEHora(u.quando)}: ${fez}${u.motivo ? `. ${u.motivo}` : ""}` : "Ainda não rodou"))));
+      el("span", { class: "meta" }, u ? `Última ${diaEHora(u.quando)}: ${fez}${u.motivo ? `. ${u.motivo[0].toUpperCase()}${u.motivo.slice(1)}` : ""}` : "Ainda não rodou"))));
 }
 
 // ---------------------------------------------------------------- triagem
