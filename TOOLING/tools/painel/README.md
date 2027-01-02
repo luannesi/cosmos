@@ -29,8 +29,13 @@ movimento. A cor e a forma dizem a situação, nunca a área: triângulo vermelh
 âmbar é para hoje, azul é em aberto. No celular, com o disco inteiro na tela, o toque escolhe a
 área; depois de aproximar, escolhe o item.
 
-O Cockpit junta os números do dia, a saúde do cérebro, os hábitos da semana, as áreas da vida e o
-sistema. Abre pelo ícone do Pro ou por Ajustes.
+O Cockpit começa pelo que pede ação, cada aviso com o botão que o resolve; depois vêm o dia, os focos da
+semana e os hábitos. Áreas da vida, reuniões, decisões e verificações em ordem ficam recolhidas no fim.
+Abre pelo ícone do Pro ou por Ajustes.
+
+Uma tarefa com prazo pode se repetir: ao concluir, a próxima já nasce. Os focos saem da última revisão,
+feita com `/semana`. Num cérebro novo, três primeiros passos aparecem até serem feitos. No Zen e no
+Minimal, um lembrete avisa quando há mais de três dias sem cópia fora do computador.
 
 Atalhos: `/` busca, `c` captura, `m` mapa, `Esc` volta.
 
@@ -51,10 +56,13 @@ Tudo passa pela CLI do cérebro, com o mesmo registro e o mesmo histórico de se
 | Na página | Comando |
 |---|---|
 | Capturar | `cosmos inbox add` |
+| Criar tarefa | `cosmos task create` |
 | Concluir | `cosmos task done` |
-| Trocar prazo, situação, prioridade ou área | `cosmos <tipo> update` |
+| Trocar prazo, repetição, situação, prioridade ou área | `cosmos <tipo> update` |
 | Marcar hábito | `cosmos habit log` |
 | Triagem | `cosmos <tipo> create --source-refs`, e a captura é arquivada |
+| Gravar agora | `cosmos commit` |
+| Sincronizar | `cosmos sync` |
 | Desfazer | `cosmos undo` |
 
 Edições feitas num editor e ainda não gravadas no Git vão antes, num commit próprio, para que Desfazer

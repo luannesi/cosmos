@@ -15,12 +15,12 @@ from .ids import agora
 # Formato do cérebro: o número que ele declara em metadata/tooling.yaml. Só muda
 # junto com uma migração em `migracao.py`. Sem o campo, `cosmos upgrade` recusa.
 FORMATO = 2
-TAG = "v0.12.0"         # tag deste toolchain; `cosmos health` a compara com tooling.yaml
+TAG = "v0.13.0"         # tag deste toolchain; `cosmos health` a compara com tooling.yaml
 
 PASTAS = [
     "inbox", "sources", "wiki", "areas", "resources", "projects", "tasks",
     "milestones", "risks", "dependencies", "deliverables", "meetings",
-    "decisions", "contracts", "deadlines", "people", "habits", "reports", "archive",
+    "decisions", "contracts", "deadlines", "people", "habits", "reviews", "reports", "archive",
     "metadata/schemas", "metadata/registries", "metadata/policies",
     "runtime/runs", "runtime/approvals", "runtime/handoffs", "runtime/sessions",
     "runtime/automations", "runtime/policies", "runtime/agents",
@@ -186,6 +186,15 @@ feito.
 - Criar: `cosmos habit create --title "<hábito>" --times-per-week 3 --area <slug>`
 - Marcar: `cosmos habit log <HAB-...>`; outro dia, com `--date AAAA-MM-DD`
 - Pausar: `cosmos habit update <HAB-...> --field status=paused`
+""",
+    "reviews": """\
+# reviews/ — revisões da semana
+
+O que andou, o que parou e até três focos para a semana seguinte: uma revisão
+(`REV`) por arquivo. No Claude Code, `/semana` conduz a conversa.
+
+- Ver os fatos da semana: `cosmos review prepare`
+- Guardar: `cosmos review create --focus <ID> --body "..."`
 """,
     "resources": """\
 # resources/ — recursos

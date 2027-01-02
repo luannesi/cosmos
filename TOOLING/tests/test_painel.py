@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import http.client
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -298,3 +299,119 @@ def test_habito_aparece_ate_ser_feito(repo, feitos, vezes, status, grupo):
     h = _gravar(repo, "habits", _id("HAB", "A"), corpo, status=status, times_per_week=vezes)
     it = _itens(repo)[h]
     assert it["grupo"] == grupo and it["resumo"]["times_per_week"] == vezes
+
+
+# ------------------------------------------------- rotina da semana no painel
+
+def _commit_antigo(repo: Path, dias: int) -> None:
+    quando = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=dias)).isoformat()
+    subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "antigo"], cwd=repo, check=True,
+                   env={**os.environ, "GIT_COMMITTER_DATE": quando, "GIT_AUTHOR_DATE": quando})
+
+
+@pytest.fixture
+def remoto(cerebro, tmp_path):
+    alvo = tmp_path / "remoto.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(alvo)], check=True)
+    git(cerebro, "remote", "add", "origin", str(alvo))
+    return alvo
+
+
+def test_concluir_tarefa_que_se_repete_mostra_a_proxima(cerebro):
+    painel = escrita.Escritor(cerebro)
+    tsk = cosmos(cerebro, "task", "create", "--title", "Aluguel", "--due-date", HOJE.isoformat())["id"]
+    painel.agir(tsk, "mudar", {"repete": "weekly"})
+    assert _itens(cerebro)[tsk]["repete"] == "weekly"
+
+    feito = painel.agir(tsk, "concluir", {})
+    itens = _itens(cerebro)
+    proxima = itens[itens[tsk]["proxima"]]
+    assert (proxima["prazo"], proxima["repete"]) == ((HOJE + dt.timedelta(days=7)).isoformat(), "weekly")
+    painel.desfazer(feito)
+    itens = _itens(cerebro)
+    assert proxima["id"] not in itens and itens[tsk]["proxima"] == "" and itens[tsk]["grupo"] == "hoje"
+
+    painel.agir(tsk, "mudar", {"repete": ""})
+    assert _itens(cerebro)[tsk]["repete"] == ""
+    with pytest.raises(escrita.Recusa):
+        painel.agir(tsk, "mudar", {"repete": "sempre"})
+
+
+def test_focos_da_ultima_revisao(cerebro):
+    a, b = (cosmos(cerebro, "task", "create", "--title", t)["id"] for t in ("Um", "Dois"))
+    assert Leitor(cerebro).estado()["semana"] == {"revisao": "", "dia": "", "focos": []}
+    rev = cosmos(cerebro, "review", "create", "--focus", a, "--focus", b)["id"]
+    est = Leitor(cerebro).estado()
+    assert est["semana"] == {"revisao": rev, "dia": HOJE.isoformat(), "focos": [a, b]}
+    assert {"de": rev, "para": a, "tipo": "foco"} in est["ligacoes"]
+    cosmos(cerebro, "task", "done", a)
+    assert Leitor(cerebro).estado()["semana"]["focos"] == [b]
+
+
+def test_criar_tarefa_direto_pelo_painel(cerebro):
+    painel, texto = escrita.Escritor(cerebro), "--comprar tinta\nazul, 3 litros"
+    tsk = painel.criar_tarefa(texto, HOJE.isoformat())
+    it = Leitor(cerebro).item(tsk)
+    assert (it["titulo"], it["grupo"], it["corpo"].strip()) == ("--comprar tinta", "hoje", texto)
+    it = Leitor(cerebro).item(painel.criar_tarefa("x " * 300))
+    assert len(it["titulo"]) <= escrita.MAX_TITULO and it["corpo"].strip() == ("x " * 300).strip()
+
+
+def test_sem_remoto_a_copia_conta_desde_o_comeco(cerebro):
+    assert Leitor(cerebro).copia() == {"remoto": False, "pendentes": 0, "dias": 0, "avisar": False}
+
+
+def test_cerebro_antigo_sem_remoto_avisa(repo, monkeypatch, tmp_path):
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    for k in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{k}_NAME", "Dona")
+        monkeypatch.setenv(f"GIT_{k}_EMAIL", "owner@example.invalid")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    _commit_antigo(repo, 9)
+    assert Leitor(repo).copia() == {"remoto": False, "pendentes": 0, "dias": 9, "avisar": True}
+
+
+def test_copia_atrasada_e_sincronizar(cerebro, remoto):
+    painel = escrita.Escritor(cerebro)
+    painel.cerebro("sincronizar")
+    assert Leitor(cerebro).copia() == {"remoto": True, "pendentes": 0, "dias": 0, "avisar": False}
+    _commit_antigo(cerebro, 5)
+    assert Leitor(cerebro).copia() == {"remoto": True, "pendentes": 1, "dias": 5, "avisar": True}
+    painel.cerebro("sincronizar")
+    assert Leitor(cerebro).copia()["pendentes"] == 0
+    assert git(remoto, "rev-parse", "main") == git(cerebro, "rev-parse", "HEAD")
+
+
+def test_sincronizar_que_nao_publica_diz_o_motivo(cerebro):
+    with pytest.raises(escrita.Recusa, match="remoto"):
+        escrita.Escritor(cerebro).cerebro("sincronizar")
+    with pytest.raises(escrita.Recusa):
+        escrita.Escritor(cerebro).cerebro("apagar")
+
+
+def test_gravar_agora_limpa_o_que_estava_pendente(cerebro):
+    (cerebro / "rascunho.md").write_text("à mão\n", encoding="utf-8")
+    acoes = {v["titulo"]: v.get("acao") for v in Leitor(cerebro).saude()["sistema"]}
+    assert acoes["Histórico"] == "gravar"
+    escrita.Escritor(cerebro).cerebro("gravar")
+    assert not git(cerebro, "status", "--porcelain")
+
+
+def test_cada_aviso_diz_o_que_resolve(repo):
+    _gravar(repo, "tasks", _id("TSK", "A"), status="todo", due_date=HOJE - dt.timedelta(days=1))
+    velha = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=20)).isoformat()
+    _gravar(repo, "inbox", _id("INB", "A"), created_at=velha, status="raw")
+    (repo / "runtime").mkdir()
+    (repo / "runtime" / "PAUSED").write_text("", encoding="utf-8")
+    s = Leitor(repo).saude()
+    acoes = {v["titulo"]: v.get("acao") or v.get("comando") for v in s["verificacoes"] + s["sistema"]
+             if v["estado"] != "ok"}
+    assert acoes["Prazos"] == "atrasados" and acoes["Caixa de entrada"] == "triagem"
+    assert acoes["Agentes"] == "cosmos resume"
+
+
+def test_rotas_novas(pedir):
+    assert json.loads(pedir("GET", "/api/copia")[1])["avisar"] is False
+    for rota, corpo in (("/api/tarefa", {"texto": " "}), ("/api/tarefa", {"texto": "x", "prazo": ["y"]}),
+                        ("/api/cerebro", {"acao": "apagar"})):
+        assert pedir("POST", rota, json.dumps(corpo), Content_Type="application/json")[0] == 400

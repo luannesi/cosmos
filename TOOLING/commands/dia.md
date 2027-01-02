@@ -8,6 +8,7 @@ Depois consulte `bin/cosmos task list`, `bin/cosmos decision list`, `bin/cosmos 
 
 Escreva um resumo que caiba numa tela, omitindo as partes vazias:
 
+- **Focos da semana:** os que a última revisão escolheu e continuam em aberto (`agenda.focus` de `bin/cosmos context`).
 - **Hoje:** todas as tarefas com `due_date` vencido ou de hoje, das mais antigas para as mais novas. A lista já vem nessa ordem e só com as abertas.
 - **Esperando você:** decisões em `proposed` e aprovações pendentes.
 - **Em andamento:** o que mudou por último e o próximo passo registrado.

@@ -217,6 +217,10 @@ def _entidades(repo: Path) -> list[Violacao]:
         if fm.get("type") == "habit" and registros.meta(fm) != fm.get("times_per_week"):
             v.append(Violacao("schema", "§7.3.2: `times_per_week` é um número de 1 a 7", rel))
 
+        for eid_foco in areas.lista(fm.get("focus")) if fm.get("type") == "review" else ():
+            if eid_foco not in existentes:
+                v.append(Violacao("reference", f"§7.3.3: o foco `{eid_foco}` não existe", rel,
+                                  severidade="aviso"))
         if fm.get("type") == "note":
             v += _nota(existentes, fm, corpo, rel)
 

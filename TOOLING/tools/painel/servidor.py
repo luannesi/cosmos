@@ -119,6 +119,8 @@ class Pedido(BaseHTTPRequestHandler):
             self._json(leitor.buscar(consulta.get("q", "")[:200]))
         elif url.path == "/api/saude":
             self._json(leitor.saude())
+        elif url.path == "/api/copia":
+            self._json(leitor.copia())
         else:
             raise Recusa(404, "página não encontrada")
 
@@ -137,12 +139,15 @@ class Pedido(BaseHTTPRequestHandler):
             raise Recusa(400, "pedido inválido")
 
         if self.path == "/api/captura":
-            texto = str(dados.get("texto") or "").replace("\0", "").strip()
-            if not texto:
-                raise Recusa(400, "escreva algo para capturar")
-            if len(texto) > MAX_TEXTO:
-                raise Recusa(413, f"o limite é de {MAX_TEXTO} caracteres: guarde como arquivo")
-            self._json({"id": self.server.escritor.capturar(texto)})
+            self._json({"id": self.server.escritor.capturar(self._texto(dados))})
+        elif self.path == "/api/tarefa":
+            texto, prazo = self._texto(dados), dados.get("prazo", "")
+            if not isinstance(prazo, str):
+                raise Recusa(400, "pedido inválido")
+            self._json({"id": self.server.escritor.criar_tarefa(texto, prazo)})
+        elif self.path == "/api/cerebro":
+            self.server.escritor.cerebro(str(dados.get("acao") or ""))
+            self._json(self.server.leitor.copia())
         elif self.path == "/api/acao":
             pedido = {k: v for k, v in dados.items() if k not in ("id", "acao")}
             self._json({"recibo": self.server.escritor.agir(str(dados.get("id") or ""),
@@ -158,6 +163,15 @@ class Pedido(BaseHTTPRequestHandler):
             self._json({"aberto": True})
         else:
             raise Recusa(404, "página não encontrada")
+
+    @staticmethod
+    def _texto(dados: dict) -> str:
+        texto = str(dados.get("texto") or "").replace("\0", "").strip()
+        if not texto:
+            raise Recusa(400, "escreva algo para capturar")
+        if len(texto) > MAX_TEXTO:
+            raise Recusa(413, f"o limite é de {MAX_TEXTO} caracteres: guarde como arquivo")
+        return texto
 
 
 class Servidor(ThreadingHTTPServer):

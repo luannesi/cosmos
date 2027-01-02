@@ -15,11 +15,12 @@ import sys
 import threading
 from pathlib import Path
 
-from ..cosmos import gitops, ids
+from ..cosmos import gitops, ids, repeticao
 from .leitura import Leitor
 
 acervo = Path(__file__).resolve().parents[2] / "bin" / "cosmos"
-CAMPOS = {"situacao": "--field=status=", "prazo": "--due-date=", "prioridade": "--priority=", "area": "--area="}
+CAMPOS = {"situacao": "--field=status=", "prazo": "--due-date=", "prioridade": "--priority=", "area": "--area=",
+          "repete": "--repeat="}
 PRIORIDADES = ("critical", "high", "normal", "low")
 DESTINOS = ("task", "note", "source", "archive")
 MAX_TITULO = 200
@@ -32,7 +33,8 @@ class Recusa(Exception):
 
 
 def rodar(repo: Path, *args: str) -> dict:
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    # Sem terminal, um pedido de senha do Git ficaria esperando para sempre.
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "GIT_TERMINAL_PROMPT": "0"}
     try:
         p = subprocess.run([sys.executable, str(acervo), *args], cwd=repo, env=env, capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=90)
@@ -59,6 +61,28 @@ class Escritor:
     def capturar(self, texto: str) -> str:
         with self.trava:
             return capturar(self.repo, texto)
+
+    def criar_tarefa(self, texto: str, prazo: str = "") -> str:
+        """A primeira linha é o título; texto com mais do que ela vai inteiro para o corpo."""
+        titulo = texto.splitlines()[0].strip()
+        if len(titulo) > MAX_TITULO:
+            titulo = titulo[:MAX_TITULO - 1].rstrip() + "…"
+        args = ["task", "create", f"--title={titulo}", *([f"--due-date={prazo}"] if prazo else []),
+                *([f"--body={texto}"] if texto != titulo else [])]
+        with self.trava:
+            return rodar(self.repo, *args)["id"]
+
+    def cerebro(self, acao: str) -> None:
+        """O que vale para o cérebro inteiro, e não para um item."""
+        with self.trava:
+            if acao == "gravar":
+                rodar(self.repo, "commit", "--message=grava edições feitas fora do painel")
+            elif acao == "sincronizar":
+                feito = rodar(self.repo, "sync")
+                if not feito.get("synced") or not feito.get("pushed"):
+                    raise Recusa(409, str(feito.get("reason") or feito.get("push_reason") or "nada foi publicado"))
+            else:
+                raise Recusa(400, "pedido inválido")
 
     def agir(self, eid: str, acao: str, dados: dict) -> str:
         """Faz a ação e devolve o recibo que a desfaz."""
@@ -115,6 +139,8 @@ class Escritor:
     @staticmethod
     def _campos(dados: dict) -> list[str]:
         if not dados or set(dados) - set(CAMPOS) or dados.get("prioridade", "normal") not in PRIORIDADES:
+            raise Recusa(400, "pedido inválido")
+        if dados.get("repete") and dados["repete"] not in repeticao.PERIODOS:
             raise Recusa(400, "pedido inválido")
         return [CAMPOS[k] + v for k, v in dados.items()]
 

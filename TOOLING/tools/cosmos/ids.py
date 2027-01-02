@@ -20,7 +20,7 @@ PREFIXOS = {
     "session": "SES", "document": "DOC", "meeting": "MTG", "risk": "RSK",
     "milestone": "MS", "deliverable": "DLV", "dependency": "DEP",
     "deadline": "DL", "event": "EVT", "inbox": "INB", "tec": "TEC",
-    "note": "NTE", "person": "PER", "habit": "HAB",
+    "note": "NTE", "person": "PER", "habit": "HAB", "review": "REV",
 }
 TIPO_POR_PREFIXO = {v: k for k, v in PREFIXOS.items()}
 
@@ -33,6 +33,7 @@ PASTAS = {
     "milestone": "milestones", "deliverable": "deliverables",
     "dependency": "dependencies", "deadline": "deadlines", "inbox": "inbox",
     "tec": "decisions", "note": "wiki", "person": "people", "habit": "habits",
+    "review": "reviews",
 }
 
 # §8.3 — vocabulário fechado de motivo de bloqueio
@@ -59,7 +60,7 @@ SITUACOES = {
     "inbox": ("raw", "candidate", "verified", "consolidated", "canonical", "archived"),
     "note": ("active", "archived"), "source": ("active", "archived"),
     "document": ("active", "archived"), "person": ("active", "archived"),
-    "habit": ("active", "paused", "archived"),
+    "habit": ("active", "paused", "archived"), "review": ("active", "archived"),
 }
 
 # O que saiu das pendências: as listas não mostram, os estados não contam.

@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Iterator
 
-from . import anexos, areas, campos, gitops, ids, registros, yamlio
+from . import anexos, areas, campos, gitops, ids, registros, repeticao, yamlio
 from .repo import ErroCosmos, cfg_repo, nuvem_alcanca
 
 CAMPOS_COMUNS = ("id", "type", "schema_version", "title", "status",
@@ -28,7 +28,7 @@ ESQUEMA_ITEM = "1.0"      # versão gravada em cada entidade
 SO_POR_OPCAO = {"id", "type", "privacy", "execution", "sensitive", "privacy_class"}
 
 # Estes têm regra, e `--field` passa por ela.
-COM_REGRA = {"area", "file", "other_areas", "birthday", "status"}
+COM_REGRA = {"area", "file", "other_areas", "birthday", "status", "repeat", "focus"}
 
 
 def _numero(versao) -> tuple[int, ...]:
@@ -201,6 +201,7 @@ def conferir_situacao(tipo: str, valor: str) -> str:
 
 
 def criar(repo: Path, tipo: str, ator: str, opcoes: dict) -> dict:
+    from . import semana
     titulo = opcoes.get("title") or "(sem título)"
     entity_id = ids.novo_id(tipo)
     fm = _base(tipo, entity_id, ator, titulo)
@@ -240,6 +241,10 @@ def criar(repo: Path, tipo: str, ator: str, opcoes: dict) -> dict:
         fm.update({"relationship": "", "birthday": ""})
     elif tipo == "habit":
         fm["times_per_week"] = 7
+    elif tipo == "review":
+        fm["focus"] = []
+        fm["period_start"], fm["period_end"] = semana.periodo(semana.hoje(repo))
+        fm["title"] = opcoes.get("title") or semana.titulo(fm["period_start"], fm["period_end"])
     elif tipo == "note":
         # Nota evergreen nasce semente: `draft` -> `active` (broto) -> `canonical` (evergreen).
         fm["authority"] = "draft"
@@ -280,7 +285,9 @@ def _por_area(repo: Path, fm: dict, campo: str, valor) -> None:
 
 def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool = False) -> None:
     """Aplica as opções de CLI ao frontmatter, com as regras do modelo."""
-    for chave, valor in opcoes.items():
+    from . import semana
+    # `--field` por último: uma regra dele pode depender de outra opção, como o prazo.
+    for chave, valor in sorted(opcoes.items(), key=lambda par: par[0] == "field"):
         if valor is None:
             continue
         if chave in ("title",):
@@ -308,11 +315,13 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
             _por_area(repo, fm, chave, valor)
         elif chave == "file":
             fm["file"] = anexos.conferir(repo, valor)
+        elif chave == "focus":
+            fm["focus"] = semana.conferir_focos(repo, valor)
         elif chave == "birthday":
             fm["birthday"] = registros.conferir_aniversario(valor)
         elif chave == "status":
             fm["status"] = conferir_situacao(fm["type"], valor)
-        elif chave in ("relationship", "times_per_week", "valid_from", "due_date", "priority", "risk_hint", "model_policy", "project",
+        elif chave in ("relationship", "times_per_week", "valid_from", "due_date", "priority", "repeat", "risk_hint", "model_policy", "project",
                        "parent_task", "name", "trigger", "max_risk", "action", "risk"):
             fm[chave] = campos.conferir(fm["type"], chave, valor)
         elif chave == "body":
@@ -345,6 +354,8 @@ def aplicar_opcoes(repo: Path, fm: dict, opcoes: dict, ator: str, criando: bool 
                         "policy")
             fm["provenance"]["source_refs"] = refs
 
+    if "repeat" in opcoes:
+        repeticao.ancorar(fm)
     # coerência §8.3: local_only implica execution local
     if fm.get("privacy") == "local_only" and fm.get("execution") not in (None, "", "local"):
         raise ErroCosmos("§8.3: `privacy: local_only` exige `execution: local`", "semantic")

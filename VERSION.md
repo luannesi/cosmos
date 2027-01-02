@@ -2,6 +2,16 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.13.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- Revisão da semana numa conversa, com `/semana`: o que andou, o que parou, a caixa de entrada e até três focos, que aparecem no começo das conversas e no painel
+- Tarefa que se repete: `cosmos task create --title "..." --due-date 2027-01-10 --repeat monthly`. Ao concluir, a próxima nasce; adiar uma vez não muda o dia da série
+- No painel: escolher a repetição, criar tarefa direto, primeiros passos num cérebro novo e um lembrete quando há dias sem cópia fora do computador
+- O Cockpit começa pelo que pede ação, com o botão que resolve; o resto fica recolhido
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.12.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

@@ -262,11 +262,18 @@ def test_desfazer_devolve_nomes_que_a_ferramenta_antiga_le(formato_1):
     assert cosmos("upgrade", "--apply", identity=HUMAN, expect_ok=True).json()["applied"]
 
 
+def _sem_manutencao(repo) -> None:
+    """A versão antiga percorre também o `.git`, e o Git novo o arruma por trás enquanto ela lê."""
+    git(repo, "config", "maintenance.auto", "false")
+    git(repo, "config", "gc.auto", "0")
+
+
 def test_maquina_no_formato_1_converge(formato_1, tmp_path):
     """Enquanto uma atualiza, a outra edita uma nota e cria uma tarefa no projeto."""
     repo, cosmos = formato_1
     outro = tmp_path / "outra"
     subprocess.run(["git", "clone", "-q", str(repo), str(outro)], check=True)
+    _sem_manutencao(outro)
     velha = CLI(str(outro / "bin" / "cosmos"), outro, "cosmos")
     nota = next((outro / "wiki").glob("NTE-*.md"))
     nota.write_text(nota.read_text(encoding="utf-8") + "mais uma linha\n", encoding="utf-8")
@@ -290,6 +297,7 @@ def test_nota_reescrita_no_formato_1_nao_se_perde(formato_1, cosmos_bin, tmp_pat
     git(repo, "remote", "add", "origin", str(remoto))
     git(repo, "push", "-q", "origin", "main")
     subprocess.run(["git", "clone", "-q", str(remoto), str(outro)], check=True)
+    _sem_manutencao(outro)
     velha = CLI(str(outro / "bin" / "cosmos"), outro, "cosmos")
     nid = next((outro / "wiki").glob("NTE-*.md")).stem
     texto = " ".join(f"linha nova {i}" for i in range(60))

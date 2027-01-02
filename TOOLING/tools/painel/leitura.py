@@ -21,10 +21,11 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from ..cosmos import areas as areas_da_vida, gitops, ids, ledger, registros, saude, yamlio
+from ..cosmos import areas as areas_da_vida, gitops, ids, ledger, registros, saude, semana, yamlio
 
 DIAS_PARADO = 90
 DIAS_INBOX = 7
+DIAS_SEM_COPIA = 3
 
 # Pastas de topo que não guardam conteúdo da pessoa.
 FORA = {"tools", "bin", "indexes", "graph", "reports", "workflows", "metadata", "audit"}
@@ -177,6 +178,7 @@ class Leitor:
                 "local": fm.get("privacy") == "local_only",
                 "conflito": fm.get("has_conflict") is True,
                 "no_mapa": not rel.startswith("runtime/"),
+                "repete": str(fm.get("repeat") or ""), "proxima": str(fm.get("next_task") or ""),
             }
 
         mapa = areas_da_vida.Mapa(estados, {i: d["fm"] for i, d in crus.items()
@@ -200,11 +202,19 @@ class Leitor:
 
         return {
             "versao": self._versao, "cerebro": self.repo.name, "hoje": hoje.isoformat(),
-            "pausado": pausado, "dias_parado": DIAS_PARADO,
+            "semana": self._semana(itens, crus, hoje), "pausado": pausado, "dias_parado": DIAS_PARADO,
             "areas": sorted(areas.values(), key=lambda a: dobrar(a["titulo"])),
             "itens": list(itens.values()), "ligacoes": ligacoes,
             "quebradas": quebradas, "ilegiveis": ilegiveis,
         }
+
+    @staticmethod
+    def _semana(itens: dict, crus: dict, hoje: _dt.date) -> dict:
+        """A última revisão e os focos dela que ainda estão em aberto (Acervo §7.3.3)."""
+        lidos = [{**d["fm"], "id": eid, "type": itens[eid]["tipo"]} for eid, d in crus.items()]
+        rev = semana.ultima(lidos)
+        return {"revisao": rev["id"] if rev else "", "dia": _dia_local(_data(rev.get("period_end"))) if rev else "",
+                "focos": [f["id"] for f in semana.focos(lidos, hoje.isoformat())]}
 
     @staticmethod
     def _ligar(itens: dict, crus: dict):
@@ -225,6 +235,8 @@ class Leitor:
             fm = dados["fm"]
             ligar(eid, fm.get("project"), "projeto")
             ligar(eid, fm.get("parent_task"), "projeto")
+            for foco in _lista(fm.get("focus")):
+                ligar(eid, foco, "foco")
             for r in _lista(fm.get("relations")):
                 if isinstance(r, dict):
                     ligar(eid, r.get("target"), str(r.get("predicate") or "relacao"))
@@ -326,9 +338,9 @@ class Leitor:
         limite = (_dt.date.today() - _dt.timedelta(days=DIAS_INBOX)).isoformat()
         saida = []
 
-        def ver(titulo: str, achados: list, detalhe: str, certo: str, grave: bool = False) -> None:
+        def ver(titulo: str, achados: list, detalhe: str, certo: str, grave: bool = False, acao: str = "") -> None:
             estado = "ok" if not achados else ("problema" if grave else "atencao")
-            saida.append({"titulo": titulo, "estado": estado,
+            saida.append({"titulo": titulo, "estado": estado, "acao": acao if achados else "",
                           "detalhe": detalhe.format(n=len(achados)) if achados else certo,
                           "itens": [a for a in achados if isinstance(a, str)][:50],
                           "linhas": [a["linha"] for a in achados if isinstance(a, dict)][:50]})
@@ -341,10 +353,10 @@ class Leitor:
         ver("Ligações", [q["de"] for q in est["quebradas"]],
             "{n} apontam para algo que não existe", "Nenhuma ligação quebrada", True)
         ver("Prazos", [i["id"] for i in itens if i["grupo"] == "atrasado"],
-            "{n} com prazo vencido", "Nada atrasado")
+            "{n} com prazo vencido", "Nada atrasado", acao="atrasados")
         ver("Caixa de entrada", [i["id"] for i in itens if i["grupo"] == "inbox"
                                  and _dia_local(i["criado"]) < limite],
-            f"{{n}} esperando há mais de {DIAS_INBOX} dias: faça a triagem", "Triagem em dia")
+            f"{{n}} esperando há mais de {DIAS_INBOX} dias: faça a triagem", "Triagem em dia", acao="triagem")
         ver("Notas soltas", [i["id"] for i in itens if i["tipo"] == "note" and i["id"] not in ligados
                              and not i["arquivado"]],
             "{n} sem ligação com outra coisa", "Todas as notas estão ligadas")
@@ -409,12 +421,24 @@ class Leitor:
                  "termos": [forma[t] for _, t in sorted(comuns[a, b], reverse=True)[:3]]}
                 for _, (a, b) in bons[:limite]]
 
+    def copia(self) -> dict:
+        """
+        Há quantos dias existe algo gravado que só está neste computador. Não usa a
+        rede: compara com o que o Git sabe do remoto desde a última sincronização.
+        """
+        remoto = bool(gitops.git(self.repo, "remote").stdout.strip())
+        filtro = ["HEAD", "--not", "--remotes"] if remoto else ["--max-parents=0", "HEAD"]
+        datas = [int(l) for l in gitops.git(self.repo, "log", "--format=%ct", *filtro).stdout.split()]
+        dias = max(0, (_dt.date.today() - _dt.date.fromtimestamp(min(datas))).days) if datas else 0
+        return {"remoto": remoto, "pendentes": len(datas) if remoto else 0, "dias": dias,
+                "avisar": dias > DIAS_SEM_COPIA}
+
     def _sistema(self, est: dict) -> list[dict]:
         """Só afirma o que foi verificado agora nesta máquina."""
         repo, linhas = self.repo, []
 
-        def linha(titulo: str, estado: str, detalhe: str) -> None:
-            linhas.append({"titulo": titulo, "estado": estado, "detalhe": detalhe})
+        def linha(titulo: str, estado: str, detalhe: str, acao: str = "", comando: str = "") -> None:
+            linhas.append({"titulo": titulo, "estado": estado, "detalhe": detalhe, "acao": acao, "comando": comando})
 
         ferramentas = saude.avaliar(repo)
         ruins = [c["detail"] for c in ferramentas["checks"] if c.get("status") != "ok"]
@@ -422,7 +446,7 @@ class Leitor:
               "; ".join(ruins) or f"Versão {ferramentas['running_tag']}")
 
         if est["pausado"]:
-            linha("Agentes", "atencao", "Pausados: retome com cosmos resume")
+            linha("Agentes", "atencao", "Pausados. Só você retoma, pelo terminal", comando="cosmos resume")
         else:
             autos = [i for i in est["itens"] if i["tipo"] == "automation"]
             ligadas = sum(self._arquivos[i["caminho"]][1]["fm"].get("enabled") is True for i in autos)
@@ -434,18 +458,16 @@ class Leitor:
         else:
             n = len(mudancas.stdout.splitlines())
             linha("Histórico", "atencao" if n else "ok",
-                  f"Arquivos por gravar: {n}. Use cosmos commit" if n else "Tudo gravado no Git")
-            if not gitops.git(repo, "remote").stdout.strip():
-                linha("Cópia fora deste computador", "atencao", "Sem repositório remoto configurado")
+                  f"Arquivos por gravar: {n}" if n else "Tudo gravado no Git", "gravar" if n else "")
+            copia = self.copia()
+            if not copia["remoto"]:
+                linha("Cópia fora deste computador", "atencao", "Este cérebro só existe aqui. Peça ao Claude para "
+                      "criar um repositório privado, ou guarde um arquivo de backup", comando="cosmos backup")
             else:
-                p = gitops.git(repo, "rev-list", "--count", "@{upstream}..HEAD")
-                if p.returncode != 0:
-                    linha("Cópia fora deste computador", "atencao", "Esta versão nunca foi publicada")
-                else:
-                    k = int(p.stdout.strip() or 0)
-                    linha("Cópia fora deste computador", "atencao" if k else "ok",
-                          f"Gravações por publicar: {k}. Use cosmos sync" if k
-                          else "Publicada, até a última sincronização")
+                k = copia["pendentes"]
+                linha("Cópia fora deste computador", "atencao" if k else "ok",
+                      f"Gravações por publicar: {k}" if k else "Publicada, até a última sincronização",
+                      "sincronizar" if k else "")
 
         eventos = ledger.ler(repo, ordenado=True)
         if eventos:

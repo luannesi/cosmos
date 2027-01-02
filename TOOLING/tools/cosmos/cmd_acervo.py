@@ -16,7 +16,7 @@ from pathlib import Path
 
 from . import (areas, assinatura, captura, contexto, desfazer, entidades, episodico, gitops,
                ids, indice, layout, ledger, mapa, mescla, migracao, onboarding, operacao,
-               registros, saude, segredos, validador, yamlio)
+               registros, repeticao, saude, segredos, semana, validador, yamlio)
 from .repo import ErroCosmos, Identidade, cfg_repo, eh_protegido
 
 TIPOS = sorted(ids.PREFIXOS)
@@ -229,8 +229,10 @@ def cmd_update(repo: Path, ident: Identidade, tipo: str, args) -> None:
         if evidencia and opcoes.get(campo_ev) is not None:
             entidades.registrar_evidencia(fm, campo_ev, opcoes[campo_ev], evidencia)
 
+    estava_aberta = fm.get("status") not in ids.ENCERRADAS
     entidades.aplicar_opcoes(repo, fm, opcoes, ident.ator)
     corpo = fm.pop("_corpo", corpo)
+    proxima = _repetir(repo, ident, fm, corpo) if estava_aberta else {}
     yamlio.escrever(path, fm, corpo)
     if entidades.nome_base(fm) != nome_antes or path.stem == entity_id:
         path = entidades.renomear(path, fm)     # um nome dado à mão só muda com o título
@@ -244,7 +246,36 @@ def cmd_update(repo: Path, ident: Identidade, tipo: str, args) -> None:
 
     _registrar_e_comitar(repo, ident, action=f"{tipo}.update", entity_id=entity_id,
                          mensagem=f"atualiza {entity_id}")
-    saida({"id": entity_id, "updated_at": fm["updated_at"]})
+    saida({"id": entity_id, "updated_at": fm["updated_at"], **proxima})
+
+
+def _repetir(repo: Path, ident: Identidade, fm: dict, corpo: str) -> dict:
+    """§8.3.1: a tarefa que acaba de ser concluída deixa a próxima da série, uma vez só."""
+    if fm.get("type") != "task" or fm.get("status") != "done":
+        return {}
+    if ja := _proxima(repo, fm):
+        return ja
+    feita = repeticao.seguinte(fm, corpo, semana.hoje(repo), ident.ator)
+    if not feita:
+        return {}
+    nova, texto = feita
+    yamlio.escrever(entidades.pasta_de(repo, "task", nova.get("project"))
+                    / f"{entidades.nome_base(nova)}.md", nova, texto)
+    ledger.append(repo, actor=ident.ator, surface=ident.surface, action="task.repeat",
+                  entity_id=nova["id"], risk_class="A1")
+    fm["next_task"] = nova["id"]
+    return _proxima(repo, fm)
+
+
+def _proxima(repo: Path, fm: dict) -> dict:
+    """O que a resposta do comando diz da próxima tarefa."""
+    path = entidades.achar(repo, str(fm["next_task"])) if fm.get("next_task") else None
+    return {"next": fm["next_task"], "next_due_date": str(yamlio.ler(path)[0].get("due_date") or "")} if path else {}
+
+
+def cmd_review_prepare(repo: Path, ident: Identidade, args) -> None:
+    """§7.3.3: os fatos da semana, para a revisão começar deles. Só lê."""
+    saida(semana.preparar(repo, args.days))
 
 
 def cmd_task_done(repo: Path, ident: Identidade, args) -> None:
@@ -256,6 +287,7 @@ def cmd_task_done(repo: Path, ident: Identidade, args) -> None:
     if fm.get("status") != "done":
         fm.update({"claimed_by": "", "lease_until": "", "blocked_reason": ""})
         entidades.aplicar_opcoes(repo, fm, {"status": "done"}, ident.ator)
+        _repetir(repo, ident, fm, corpo)
         yamlio.escrever(path, fm, corpo)
         for p, run, corpo_run in entidades.legiveis(
                 repo, sorted((repo / ids.PASTAS["run"]).glob("RUN-*.md"))):
@@ -271,7 +303,7 @@ def cmd_task_done(repo: Path, ident: Identidade, args) -> None:
         _sincronizar_area(repo, ident, fm)
         _registrar_e_comitar(repo, ident, action="task.done", entity_id=args.id,
                              mensagem=f"conclui {args.id}")
-    saida({"id": args.id, "status": "done"})
+    saida({"id": args.id, "status": "done", **_proxima(repo, fm)})
 
 
 def cmd_undo(repo: Path, ident: Identidade, args) -> None:
@@ -355,7 +387,7 @@ def cmd_show(repo: Path, ident: Identidade, tipo: str, args) -> None:
 
 # Campos que a listagem de um tipo mostra além de id, título e estado.
 EXTRAS_DA_LISTA = {
-    "task": ("due_date", "priority", "project"),
+    "task": ("due_date", "priority", "project", "repeat"),
     "project": ("due_date",),
     "milestone": ("due_date", "project"),
     "deliverable": ("due_date", "project"),
@@ -363,6 +395,7 @@ EXTRAS_DA_LISTA = {
     "approval": ("risk", "expires_at"),
     "automation": ("mode", "max_risk", "enabled"),
     "handoff": ("from_agent", "to_agent", "task"),
+    "review": ("period_start", "period_end", "focus"),
     "run": ("task", "updated_at"),
 }
 

@@ -356,3 +356,28 @@ select.campo { appearance: none; background-image: linear-gradient(45deg, transp
 @media (prefers-reduced-motion: no-preference) {
   .linha, .redondo, .chip, .secundario { transition: background-color .15s; }
 }
+/* começo e cópia de segurança */
+.passos { margin-top: 16px; }
+.cabeca-passos { display: flex; align-items: center; justify-content: space-between; margin-right: -12px; }
+.passos ol { list-style: none; padding: 0; }
+.passos li { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 0; border-top: 1px solid var(--border); }
+.passos li > div { flex: 1; min-width: 0; }
+.passos li > .icone { color: var(--border-strong); }
+.passos .feito { min-height: 48px; color: var(--text-2); }
+.passos .feito > .icone { color: var(--success); }
+.lembrete { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 16px; padding: 8px 4px 8px 16px; font-size: 13px;
+  background: var(--warning-tint); border-radius: 10px; }
+.lembrete > div:not(.elos) { flex: 1 1 200px; }
+.lembrete > .icone { color: var(--warning); }
+.lembrete .elos { display: flex; justify-content: flex-end; margin-left: auto; }
+.lembrete .elo, .lembrete .discreto { min-height: 44px; padding: 0 12px; text-decoration: none; }
+.lembrete .elo { font-weight: 500; }
+.base-zen .lembrete { margin: 0 0 8px; }
+/* cockpit: o que pede ação primeiro, o resto recolhido */
+.verifica > .secundario { min-height: 44px; padding: 0 12px; font-size: 13px; align-self: center; }
+.resto { grid-column: 1 / -1; }
+.resto > summary { cursor: pointer; min-height: 48px; display: list-item; line-height: 48px; color: var(--text-2); }
+.resto > summary:hover { color: var(--text); }
+#captura .chip { min-height: 44px; border-radius: 22px; }
+.pilha { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.pilha .cartao { height: auto; flex: 1 0 auto; }
