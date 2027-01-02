@@ -1,8 +1,9 @@
 """
 CLI `cosmos` — o comando único.
 
-`cmd_acervo` implementa o contrato de Acervo §21 (conhecimento) e `cmd_runtime`
-o de Runtime §38 (execução). Aqui ficam só o parser e o despacho: um nome que
+`cmd_itens`, `cmd_cerebro` e `cmd_sync` implementam o contrato de Acervo §21
+(conhecimento); `cmd_agentes`, `cmd_execucao`, `cmd_rotinas` e `cmd_guarda`, o de
+Runtime §38 (execução). Aqui ficam só o parser e o despacho: um nome que
 servisse a dois comandos diferentes apareceria neste arquivo, e o argparse o
 recusaria.
 """
@@ -14,8 +15,9 @@ import sys
 import textwrap
 from pathlib import Path
 
-from . import (agentes, captura, cmd_acervo as acervo, cmd_runtime as runtime, contexto, episodico, gitops, grafo, ids,
-               indice, ledger, migracao, operacao, repeticao)
+from . import (agentes, captura, cmd_agentes, cmd_cerebro, cmd_execucao, cmd_guarda, cmd_itens, cmd_rotinas, cmd_sync,
+               contexto, episodico, execucao, gitops, grafo, ids, indice, ledger, migracao, operacao, repeticao, yamlio)
+from .gravacao import saida
 from .repo import ErroCosmos, Identidade, achar_repo
 
 TIPOS = sorted(ids.PREFIXOS)
@@ -78,7 +80,7 @@ def _parser_de_entidade(sub, tipo: str) -> None:
     s = _grupo(sub, tipo, DO_DIA.get(tipo) or f"entidades do tipo {tipo}")
     u = s.add_parser("update"); u.add_argument("id")
     for q in (s.add_parser("create"), u):
-        acervo._add_campos(q)
+        cmd_itens.add_campos(q)
         if tipo == "person":
             q.add_argument("--relationship", help="quem é para você: mãe, dentista, colega")
             q.add_argument("--birthday", help="AAAA-MM-DD ou MM-DD")
@@ -163,6 +165,8 @@ def _parser_do_acervo(sub) -> None:
 
     p = sub.add_parser("search", help="busca no acervo")
     p.add_argument("consulta"); p.add_argument("--as-of", dest="as_of")
+    p.add_argument("--area"); p.add_argument("--type", help="tipo do item, em inglês: note, task, project…")
+    p.add_argument("--since", help="mexido desde esta data (AAAA-MM-DD)"); p.add_argument("--until", help="criado até esta data")
     p = sub.add_parser("context", help="monta o contexto de um agente ou tarefa")
     for flag in ("--agent", "--task", "--source", "--executor", "--surface", "--area"):
         p.add_argument(flag)
@@ -344,51 +348,51 @@ def construir_parser() -> argparse.ArgumentParser:
 def _entidade(repo: Path, ident: Identidade, args) -> None:
     tipo, sub = args.comando, args.sub
     proprias = {
-        ("inbox", "add"): acervo.cmd_inbox_add,
-        **{("inbox", s): acervo.cmd_inbox_captura for s in ("connect", "disconnect", "pull")},
-        ("run", "merge"): acervo.cmd_run,
-        ("run", "reset"): acervo.cmd_run,
-        ("run", "repair"): acervo.cmd_run,
-        ("run", "checkpoint"): runtime.cmd_run_checkpoint,
-        ("run", "abandon"): runtime.cmd_run_abandon,
-        ("run", "resume"): runtime.cmd_run_resume,
-        ("run", "act"): runtime.cmd_run_act,
-        ("task", "claim"): runtime.cmd_task_claim,
-        ("task", "release"): runtime.cmd_task_release,
-        ("task", "done"): acervo.cmd_task_done,
-        ("review", "prepare"): acervo.cmd_review_prepare,
-        ("session", "open"): runtime.cmd_session,
-        ("session", "close"): runtime.cmd_session,
-        ("handoff", "close"): runtime.cmd_handoff_close,
-        ("person", "log"): lambda r, i, a: acervo.cmd_log(r, i, tipo, a),
-        ("habit", "log"): lambda r, i, a: acervo.cmd_log(r, i, tipo, a),
-        ("risk", "eval"): lambda r, _i, a: runtime.cmd_risk_eval(r, a),
-        ("run", "accept"): runtime.cmd_run_responder,
-        ("run", "decline"): runtime.cmd_run_responder,
-        ("automation", "run"): runtime.cmd_automation_rodar,
-        ("automation", "due"): runtime.cmd_automation_rodar,
-        ("automation", "schedule"): lambda r, _i, a: runtime.cmd_automation_agendar(r),
-        ("automation", "enable"): runtime.cmd_automation_ligar,
-        ("automation", "disable"): runtime.cmd_automation_ligar,
-        **{("approval", s): runtime.cmd_approval for s in OPERACOES["approval"]},
-        **{("automation", s): runtime.cmd_automation for s in ("promote", "demote", "sync")},
+        ("inbox", "add"): cmd_itens.cmd_inbox_add,
+        **{("inbox", s): cmd_itens.cmd_inbox_captura for s in ("connect", "disconnect", "pull")},
+        ("run", "merge"): cmd_sync.cmd_run,
+        ("run", "reset"): cmd_sync.cmd_run,
+        ("run", "repair"): cmd_sync.cmd_run,
+        ("run", "checkpoint"): cmd_execucao.cmd_run_checkpoint,
+        ("run", "abandon"): cmd_execucao.cmd_run_abandon,
+        ("run", "resume"): cmd_execucao.cmd_run_resume,
+        ("run", "act"): cmd_execucao.cmd_run_act,
+        ("task", "claim"): cmd_execucao.cmd_task_claim,
+        ("task", "release"): cmd_execucao.cmd_task_release,
+        ("task", "done"): cmd_itens.cmd_task_done,
+        ("review", "prepare"): cmd_itens.cmd_review_prepare,
+        ("session", "open"): cmd_execucao.cmd_session,
+        ("session", "close"): cmd_execucao.cmd_session,
+        ("handoff", "close"): cmd_execucao.cmd_handoff_close,
+        ("person", "log"): lambda r, i, a: cmd_itens.cmd_log(r, i, tipo, a),
+        ("habit", "log"): lambda r, i, a: cmd_itens.cmd_log(r, i, tipo, a),
+        ("risk", "eval"): lambda r, _i, a: cmd_guarda.cmd_risk_eval(r, a),
+        ("run", "accept"): cmd_rotinas.cmd_run_responder,
+        ("run", "decline"): cmd_rotinas.cmd_run_responder,
+        ("automation", "run"): cmd_rotinas.cmd_automation_rodar,
+        ("automation", "due"): cmd_rotinas.cmd_automation_rodar,
+        ("automation", "schedule"): lambda r, _i, a: cmd_rotinas.cmd_automation_agendar(r),
+        ("automation", "enable"): cmd_rotinas.cmd_automation_ligar,
+        ("automation", "disable"): cmd_rotinas.cmd_automation_ligar,
+        **{("approval", s): cmd_execucao.cmd_approval for s in OPERACOES["approval"]},
+        **{("automation", s): cmd_rotinas.cmd_automation for s in ("promote", "demote", "sync")},
     }
     if (tipo, sub) in proprias:
         proprias[tipo, sub](repo, ident, args)
         return
-    {"create": acervo.cmd_create, "update": acervo.cmd_update,
-     "show": acervo.cmd_show, "list": acervo.cmd_list}[sub](repo, ident, tipo, args)
+    {"create": cmd_itens.cmd_create, "update": cmd_itens.cmd_update,
+     "show": cmd_itens.cmd_show, "list": cmd_itens.cmd_list}[sub](repo, ident, tipo, args)
 
 
 def _graph(repo: Path, args) -> None:
     if args.sub == "build":
-        indice.rebuild(repo); acervo.saida({"graph": "graph/graph.json"})
+        indice.rebuild(repo); saida({"graph": "graph/graph.json"})
     elif args.sub == "neighbors":
-        acervo.saida(grafo.vizinhos(repo, args.no, args.predicate or ""))
+        saida(grafo.vizinhos(repo, args.no, args.predicate or ""))
     elif args.sub == "path":
-        acervo.saida({"path": grafo.caminho(repo, args.origem, args.destino)})
+        saida({"path": grafo.caminho(repo, args.origem, args.destino)})
     else:
-        acervo.saida(grafo.subarvore(repo, args.raiz, args.depth))
+        saida(grafo.subarvore(repo, args.raiz, args.depth))
 
 
 def _backup(repo: Path) -> None:
@@ -396,7 +400,7 @@ def _backup(repo: Path) -> None:
     p = gitops.git(repo, "bundle", "create", str(alvo), "--all")
     if p.returncode != 0:
         raise ErroCosmos(f"backup não gerado: {p.stderr.strip()[:200]}", "integrity")
-    acervo.saida({"backup": str(alvo)})
+    saida({"backup": str(alvo)})
 
 
 def _restore(repo: Path, args) -> None:
@@ -407,7 +411,7 @@ def _restore(repo: Path, args) -> None:
     p = gitops.git(repo, "bundle", "verify", str(origem))
     if p.returncode != 0:
         raise ErroCosmos(f"bundle inválido: {p.stderr.strip()[:200]}", "integrity")
-    acervo.saida({"bundle": str(origem), "verified": True,
+    saida({"bundle": str(origem), "verified": True,
                   "restore": f"git clone {origem} <destino> — restaurar POR CIMA de um "
                              "repositório vivo destruiria histórico, então o comando "
                              "verifica e instrui, nunca sobrescreve"})
@@ -415,36 +419,36 @@ def _restore(repo: Path, args) -> None:
 
 def _audit(repo: Path, ident: Identidade, args):
     if args.sub == "inspect":
-        return acervo.saida({"events": len(ledger.ler(repo))})
-    return acervo.cmd_audit(repo, ident, args)
+        return saida({"events": len(ledger.ler(repo))})
+    return cmd_cerebro.cmd_audit(repo, ident, args)
 
 
 def _episodic(repo: Path, args):
     if args.sub == "handoff":
-        return acervo.saida(episodico.status(repo))
-    return acervo.cmd_episodic(repo, args)
+        return saida(episodico.status(repo))
+    return cmd_cerebro.cmd_episodic(repo, args)
 
 
 def _agent(repo: Path, ident: Identidade, args) -> None:
     if args.sub == "list":
-        runtime.cmd_agent_list(repo, args)
+        cmd_agentes.cmd_agent_list(repo, args)
     elif args.sub == "sync":
-        runtime.cmd_agent_sync(repo, ident, args)
+        cmd_agentes.cmd_agent_sync(repo, ident, args)
     elif args.sub == "run":
-        runtime.cmd_agent_run(repo, ident, args)
+        cmd_agentes.cmd_agent_run(repo, ident, args)
     elif args.sub in ("create", "update"):
-        runtime.cmd_agent_gravar(repo, ident, args)
+        cmd_agentes.cmd_agent_gravar(repo, ident, args)
     else:
-        acervo.saida(next((a for a in runtime.registry(repo) if a["id"] == args.agente), {}))
+        saida(next((a for a in execucao.registry(repo) if a["id"] == args.agente), {}))
 
 
 def _model(repo: Path, ident: Identidade, args) -> None:
     if args.sub == "route":
-        runtime.cmd_model_route(repo, ident, args)
+        cmd_agentes.cmd_model_route(repo, ident, args)
     elif args.sub == "call":
-        runtime.cmd_model_call(repo, ident, args)
+        cmd_agentes.cmd_model_call(repo, ident, args)
     else:
-        runtime.cmd_model_list(repo, args)
+        cmd_agentes.cmd_model_list(repo, args)
 
 
 def _texto_da_entrada(args) -> None:
@@ -462,10 +466,18 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, "formato", None) is None:
         args.formato = "json"
     if args.comando == "init":
-        acervo.cmd_init(args)
+        cmd_cerebro.cmd_init(args)
         return 0
 
     repo = achar_repo()
+    yamlio.ligar_cache(repo)
+    try:
+        return _despachar(repo, args)
+    finally:
+        yamlio.guardar_cache()
+
+
+def _despachar(repo: Path, args) -> int:
     ident = Identidade(repo)
     c = args.comando
     leitura = c in SEM_EXIGIR_FORMATO and getattr(args, "sub", "eval") == "eval"
@@ -487,44 +499,44 @@ def _executar(repo: Path, ident: Identidade, args) -> int:
         return 0
 
     r = {
-        "validate": lambda: acervo.cmd_validate(repo, ident, args),
-        "health": lambda: acervo.cmd_health(repo, args),
-        "status": lambda: runtime.cmd_status(repo, ident, args),
-        "key": lambda: acervo.cmd_key(repo, ident, args),
-        "pause": lambda: acervo.cmd_pause(repo, ident, args),
-        "resume": lambda: acervo.cmd_resume(repo, ident, args),
-        "search": lambda: acervo.cmd_search(repo, args),
-        "context": lambda: acervo.cmd_context(repo, ident, args),
-        "commit": lambda: acervo.cmd_commit(repo, ident, args),
-        "sync": lambda: acervo.cmd_sync(repo, ident, args),
+        "validate": lambda: cmd_cerebro.cmd_validate(repo, ident, args),
+        "health": lambda: cmd_cerebro.cmd_health(repo, args),
+        "status": lambda: cmd_guarda.cmd_status(repo, ident, args),
+        "key": lambda: cmd_cerebro.cmd_key(repo, ident, args),
+        "pause": lambda: cmd_cerebro.cmd_pause(repo, ident, args),
+        "resume": lambda: cmd_cerebro.cmd_resume(repo, ident, args),
+        "search": lambda: cmd_cerebro.cmd_search(repo, args),
+        "context": lambda: cmd_cerebro.cmd_context(repo, ident, args),
+        "commit": lambda: cmd_cerebro.cmd_commit(repo, ident, args),
+        "sync": lambda: cmd_sync.cmd_sync(repo, ident, args),
         "audit": lambda: _audit(repo, ident, args),
         "episodic": lambda: _episodic(repo, args),
-        "promote": lambda: acervo.cmd_promote(repo, ident, args),
-        "conflict": lambda: acervo.cmd_conflict(repo, ident, args),
-        "area": lambda: acervo.cmd_area(repo, ident, args),
-        "undo": lambda: acervo.cmd_undo(repo, ident, args),
-        "map": lambda: acervo.cmd_map(repo, args),
-        "panel": lambda: acervo.cmd_panel(repo, ident, args),
-        "upgrade": lambda: acervo.cmd_upgrade(repo, ident, args),
-        "id": lambda: acervo.saida({"id": ids.novo_id(args.tipo)}),
-        "index": lambda: acervo.cmd_index_rebuild(repo, ident, args),
+        "promote": lambda: cmd_itens.cmd_promote(repo, ident, args),
+        "conflict": lambda: cmd_sync.cmd_conflict(repo, ident, args),
+        "area": lambda: cmd_itens.cmd_area(repo, ident, args),
+        "undo": lambda: cmd_itens.cmd_undo(repo, ident, args),
+        "map": lambda: cmd_cerebro.cmd_map(repo, args),
+        "panel": lambda: cmd_cerebro.cmd_panel(repo, ident, args),
+        "upgrade": lambda: cmd_cerebro.cmd_upgrade(repo, ident, args),
+        "id": lambda: saida({"id": ids.novo_id(args.tipo)}),
+        "index": lambda: cmd_cerebro.cmd_index_rebuild(repo, ident, args),
         "graph": lambda: _graph(repo, args),
-        "vault": lambda: acervo.cmd_vault_import(repo, ident, args),
-        "repo": lambda: acervo.cmd_repo_migrate(repo, ident, args),
-        "bootstrap": lambda: acervo.cmd_bootstrap_sync(repo, ident, args),
-        "schema": lambda: acervo.cmd_schema_migrate(repo, ident, args),
-        "onboarding": lambda: acervo.cmd_onboarding(repo, ident, args),
+        "vault": lambda: cmd_cerebro.cmd_vault_import(repo, ident, args),
+        "repo": lambda: cmd_cerebro.cmd_repo_migrate(repo, ident, args),
+        "bootstrap": lambda: cmd_cerebro.cmd_bootstrap_sync(repo, ident, args),
+        "schema": lambda: cmd_cerebro.cmd_schema_migrate(repo, ident, args),
+        "onboarding": lambda: cmd_cerebro.cmd_onboarding(repo, ident, args),
         "backup": lambda: _backup(repo),
         "restore": lambda: _restore(repo, args),
-        "report": lambda: runtime.cmd_report(repo, args),
-        "delegate": lambda: runtime.cmd_delegate(repo, ident, args),
+        "report": lambda: cmd_guarda.cmd_report(repo, args),
+        "delegate": lambda: cmd_execucao.cmd_delegate(repo, ident, args),
         "agent": lambda: _agent(repo, ident, args),
-        "trigger": lambda: runtime.cmd_trigger(repo, ident, args),
-        "guard": lambda: runtime.cmd_guard(repo, ident, args),
+        "trigger": lambda: cmd_rotinas.cmd_trigger(repo, ident, args),
+        "guard": lambda: cmd_guarda.cmd_guard(repo, ident, args),
         "model": lambda: _model(repo, ident, args),
-        "workflow": lambda: runtime.cmd_workflow(repo, ident, args),
-        "notify": lambda: runtime.cmd_notify(repo, ident, args),
-        "quota": lambda: runtime.cmd_quota_status(repo, ident, args),
+        "workflow": lambda: cmd_rotinas.cmd_workflow(repo, ident, args),
+        "notify": lambda: cmd_rotinas.cmd_notify(repo, ident, args),
+        "quota": lambda: cmd_agentes.cmd_quota_status(repo, ident, args),
     }[c]()
     return r if isinstance(r, int) else 0
 

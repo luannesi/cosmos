@@ -16,6 +16,7 @@ from harness import AGENT, CLI, HUMAN, find_entity, frontmatter, git
 
 pytestmark = pytest.mark.acervo
 
+KIT = Path(__file__).resolve().parents[2]
 INSTANCIAS = sorted((Path(__file__).parents[1] / "instancias").glob("*.bundle"))
 ID = re.compile(r"^[A-Z]{2,4}-\d{8}-[A-Z0-9]{6}$")
 
@@ -106,6 +107,9 @@ def conferir_upgrade(repo, cosmos):
 
     assert cosmos("health", identity=HUMAN).json()["status"] == "ok"
     assert cosmos("validate", identity=HUMAN).ok
+    # Arquivo de ferramenta dividido ou que saiu do kit não fica para trás.
+    kit = KIT / "TOOLING" / "tools" / "cosmos"
+    assert {p.name for p in (repo / "tools/cosmos").glob("*.py")} == {p.name for p in kit.glob("*.py")}
     # A CLI que está DENTRO do cérebro passou a ser a nova.
     proprio = CLI(str(repo / "bin" / "cosmos"), repo, "cosmos")
     proprio("note", "create", "--title", "Depois", "--body", "x", identity=HUMAN, expect_ok=True)

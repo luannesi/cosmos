@@ -32,7 +32,7 @@ quando você precisar deles.
 | Antes de uma conversa | `/quem` | contexto sobre a pessoa ou o tema |
 | Noite | `/fim` | aprendizados viram notas; decisões e tarefas são gravadas |
 
-Para lembrar de algo, pergunte à IA na pasta do cérebro ou use `bin/cosmos search "tema"`.
+Para lembrar de algo, pergunte à IA na pasta do cérebro ou use `bin/cosmos search "tema"`. A busca entende erro de digitação e aceita filtros: `--area saude`, `--type note`, `--since 2026-12-01`.
 
 ## Próximo
 

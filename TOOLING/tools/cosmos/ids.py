@@ -63,8 +63,18 @@ SITUACOES = {
     "habit": ("active", "paused", "archived"), "review": ("active", "archived"),
 }
 
+# Estas o runtime grava sozinho (Acervo §7.4); ninguém as escolhe.
+SITUACOES_DO_RUNTIME = {
+    "automation": ("registered",),
+    "run": ("claimed", "running", "awaiting_approval", "completed", "failed", "abandoned", "reset"),
+    "session": ("open", "closed"),
+}
+
 # O que saiu das pendências: as listas não mostram, os estados não contam.
 ENCERRADAS = frozenset({"done", "completed", "cancelled", "archived"})
+# As de quem chegou ao fim, tenha dado certo ou não: o painel não as mostra como em aberto.
+FINAIS = ENCERRADAS | {"resolved", "closed", "materialized", "delivered", "accepted", "rejected", "superseded", "approved",
+                       "decided", "verified", "expired", "abandoned", "failed", "reset"}
 
 # §6 — vocabulário fechado de autoridade da fonte
 AUTHORITY = {

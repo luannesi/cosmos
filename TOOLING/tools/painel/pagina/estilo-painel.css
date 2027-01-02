@@ -395,3 +395,9 @@ select.campo { appearance: none; background-image: linear-gradient(45deg, transp
 .propostas .proposta > div:first-child { flex: 1 1 280px; min-width: 0; }
 .propostas .meta { margin-top: 4px; }
 .propostas .elos { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+
+.dica-mapa { padding: 4px 24px 0; }
+.aviso-busca { padding-top: 12px; }
+.rotina { grid-template-columns: 20px minmax(0, 1fr) auto; }
+.rotina > .icone { margin-top: 13px; }
+.rotina > .icone.atencao { color: var(--warning); }

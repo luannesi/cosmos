@@ -21,7 +21,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from ..cosmos import agentes, areas as areas_da_vida, captura, gitops, ids, ledger, registros, saude, semana, yamlio
+from ..cosmos import agentes, areas as areas_da_vida, captura, gitops, ids, indice, ledger, registros, saude, semana, yamlio
 from ..cosmos.repo import ErroCosmos
 
 DIAS_PARADO = 90
@@ -32,9 +32,6 @@ DIAS_SEM_COPIA = 3
 FORA = {"tools", "bin", "indexes", "graph", "reports", "workflows", "metadata", "audit"}
 ORDEM_LIDA = {"approvals", "automations", "runs"}
 
-ENCERRADO = {"done", "cancelled", "canceled", "archived", "closed", "resolved", "completed",
-             "superseded", "delivered", "accepted", "rejected", "approved", "verified",
-             "expired", "abandoned", "materialized", "decided", "failed"}
 COM_PRAZO = {"task", "project", "milestone", "deadline", "deliverable"}
 PRIORIDADE = {"critical": 0, "urgent": 0, "high": 1, "normal": 2, "medium": 2, "low": 3}
 GRUPOS = ["atrasado", "hoje", "aprovacao", "proposta", "tarefa", "habito", "inbox", "decisao", "rascunho"]
@@ -90,6 +87,7 @@ class Leitor:
         self._trava = threading.RLock()
         self._versao = ""
         self._estado: dict = {}
+        self._palavras: tuple = ("", set())
 
     # ---------------------------------------------------------------- arquivos
 
@@ -125,6 +123,7 @@ class Leitor:
             if versao != self._versao:
                 self._arquivos, self._versao = vistos, versao
                 self._estado = self._montar(pausado)
+                yamlio.guardar_cache()
             return versao
 
     @staticmethod
@@ -219,6 +218,7 @@ class Leitor:
             "areas": sorted(areas.values(), key=lambda a: dobrar(a["titulo"])),
             "itens": list(itens.values()), "ligacoes": ligacoes,
             "quebradas": quebradas, "ilegiveis": ilegiveis, "so_no_computador": len(presos),
+            "situacoes_da_tarefa": list(ids.SITUACOES["task"]), "finais": sorted(ids.FINAIS),
         }
 
     @staticmethod
@@ -268,7 +268,7 @@ class Leitor:
     @staticmethod
     def _classificar(it: dict, hoje: _dt.date, aproveitados: set) -> None:
         """Onde o item entra em "o que está aberto" e se está parado."""
-        fechado = (it["arquivado"] or it["situacao"] in ENCERRADO
+        fechado = (it["arquivado"] or it["situacao"] in ids.FINAIS
                    or it["autoridade"] in ("superseded", "historical"))
         grupo = ""
         if not fechado:
@@ -314,30 +314,43 @@ class Leitor:
         it = self.item(eid)
         return self.repo / it["caminho"] if it else None
 
-    def buscar(self, consulta: str) -> list[dict]:
-        """Título e conteúdo, sem diferenciar acento; todas as palavras têm de aparecer."""
-        termos = dobrar(consulta).split()
+    def buscar(self, consulta: str) -> dict:
+        """
+        Título e conteúdo, sem diferenciar acento; todas as palavras têm de aparecer. A que não
+        está em lugar nenhum vale pela mais parecida, e `entendido` diz qual foi (Acervo §15).
+        """
+        termos, entendido = [[t] for t in dobrar(consulta).split()], {}
         if not termos:
-            return []
-        achados = []
+            return {"itens": [], "entendido": {}}
         with self._trava:
             self.atualizar()
-            for it in self._estado["itens"]:
-                dados = self._arquivos[it["caminho"]][1]
-                if "busca" not in dados:
-                    corpo = " ".join(re.sub(r"[*#`>]+", " ", dados["corpo"]).split())
-                    dados["busca"] = (dobrar(it["titulo"] + " " + it["id"]), dobrar(corpo), corpo)
-                titulo, dobrado, corpo = dados["busca"]
-                if not all(t in titulo or t in dobrado for t in termos):
+            textos = [(it["id"], *self._texto(it)) for it in self._estado["itens"]]
+            for i, (t,) in enumerate(termos):
+                if any(t in titulo or t in corpo for _, titulo, corpo, _ in textos):
                     continue
-                pos = min((p for p in (dobrado.find(t) for t in termos) if p >= 0), default=-1)
-                trecho = ""
-                if pos >= 0:
-                    ini = max(0, pos - 40)
-                    trecho = ("…" if ini else "") + corpo[ini:pos + 100].strip()
-                    trecho += "…" if pos + 100 < len(corpo) else ""
-                achados.append((-sum(t in titulo for t in termos), it["id"], trecho))
-        return [{"id": eid, "trecho": trecho} for _, eid, trecho in sorted(achados)]
+                if self._palavras[0] != self._versao:
+                    self._palavras = (self._versao, {p for _, a, b, _ in textos for p in indice.PALAVRA.findall(f"{a} {b}")})
+                if perto := indice.parecidas(t, self._palavras[1]):
+                    entendido[t] = termos[i] = perto
+        achados = []
+        for eid, titulo, dobrado, corpo in textos:
+            if not all(any(t in titulo or t in dobrado for t in quais) for quais in termos):
+                continue
+            pos = min((p for p in (dobrado.find(t) for quais in termos for t in quais) if p >= 0), default=-1)
+            trecho = ""
+            if pos >= 0:
+                ini = max(0, pos - 40)
+                trecho = ("…" if ini else "") + corpo[ini:pos + 100].strip()
+                trecho += "…" if pos + 100 < len(corpo) else ""
+            achados.append((-sum(any(t in titulo for t in quais) for quais in termos), eid, trecho))
+        return {"itens": [{"id": eid, "trecho": trecho} for _, eid, trecho in sorted(achados)], "entendido": entendido}
+
+    def _texto(self, it: dict) -> tuple[str, str, str]:
+        dados = self._arquivos[it["caminho"]][1]
+        if "busca" not in dados:
+            corpo = " ".join(re.sub(r"[*#`>]+", " ", dados["corpo"]).split())
+            dados["busca"] = (dobrar(it["titulo"] + " " + it["id"]), dobrar(corpo), corpo)
+        return dados["busca"]
 
     # ------------------------------------------------------------------- saúde
 
@@ -376,14 +389,14 @@ class Leitor:
             f"{{n}} esperando há mais de {DIAS_INBOX} dias: faça a triagem", "Triagem em dia", acao="triagem")
         if rotinas:
             ver("Rotinas", [r["id"] for r in rotinas if r["faltou"]],
-                "{n} sem rodar no último horário: veja o motivo na rotina, ou se o computador está agendado (/agente no Claude)",
+                "{n} sem rodar ou sem terminar da última vez: veja o motivo na rotina, ou se o computador está agendado (/agente no Claude)",
                 "Todas rodaram no horário")
         ver("Notas soltas", [i["id"] for i in itens if i["tipo"] == "note" and i["id"] not in ligados
                              and not i["arquivado"]],
             "{n} sem ligação com outra coisa", "Todas as notas estão ligadas")
         ver("Áreas da vida", [i["id"] for i in itens if i["tipo"] in ("task", "project")
                               and not i["area"] and not i["arquivado"]
-                              and i["situacao"] not in ENCERRADO],
+                              and i["situacao"] not in ids.FINAIS],
             "Sem área entre tarefas e projetos: {n}", "Tarefas e projetos têm área")
         return saida
 
@@ -407,6 +420,8 @@ class Leitor:
                     faltou = bool(devia and desde < devia <= agora - agentes.FOLGA) and not any(
                         x.get("status") == "completed" and str(x.get("slot") or "") >= devia.isoformat(timespec="minutes") for x in runs)
             except (ValueError, ErroCosmos):
+                faltou = True
+            if fm.get("enabled") is True and r and r.get("status") == "failed":
                 faltou = True
             saida.append({"id": aid, "nome": str(fm.get("name") or aid), "horario": horario, "modo": str(fm.get("mode") or ""),
                           "ligada": fm.get("enabled") is True, "proxima": proxima, "faltou": faltou,

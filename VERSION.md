@@ -2,6 +2,17 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.16.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- A busca entende erro de digitação ("corida" acha corrida) e diz qual palavra usou
+- `cosmos search` filtra por área, tipo e data, e o modo Pro do painel ganhou o filtro de período
+- Com 3.000 itens, o painel abre e a busca responde em menos de um segundo: só o que mudou é lido de novo
+- Com mais de 600 itens, o mapa mostra de longe a contagem por área e período, e cada item ao aproximar ou escolher uma área
+- Por dentro, uma lista só de situações para a especificação, a validação e o painel, e os arquivos de comandos divididos por assunto
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.15.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

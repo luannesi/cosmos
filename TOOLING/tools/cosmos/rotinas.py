@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 
 from . import agentes, areas, campos, captura, entidades, ids, ledger, operacao, yamlio
-from .cmd_acervo import commit
+from .gravacao import commit
 from .repo import ErroCosmos, Identidade
 
 TENTATIVAS = 3
