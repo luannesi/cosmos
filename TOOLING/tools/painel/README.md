@@ -75,9 +75,16 @@ Escuta em `127.0.0.1`, recusa `Host` e `Origin` de fora e só abre arquivos que 
 A página pede ações pelo nome, nunca um comando, e só desfaz o que este painel fez desde que abriu.
 O texto das notas nunca é interpretado como HTML, e imagens remotas não são carregadas.
 
+### No celular
+
+Com `--phone`, uma segunda porta, 5219, também só em `127.0.0.1`, recebe o que a rede privada da pessoa
+entrega. Nela, sem a chave do aparelho só existe a tela que pede o código (`acesso.py`). Aparelhos ficam em
+`.git/cosmos-celular.json`, só com o resumo da chave. Item `local_only` não sai do computador. O passo a passo
+está em `/celular` e em `GUIDES/painel-celular.md`; as regras, em Acervo §21.3.
+
 ## Desenvolvimento
 
-`python -m pytest TOOLING/tests/test_painel.py`, na raiz do kit. O `cosmos init` copia esta pasta
+`python -m pytest TOOLING/tests -k painel`, na raiz do kit. O `cosmos init` copia esta pasta
 para `tools/painel` de cada cérebro.
 
 ## Licenças de terceiros

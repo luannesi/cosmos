@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cosmos</title>
+<link rel="icon" href="/icone-painel.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/estilo-painel.css">
+</head>
+<body>
+<main class="entrada">
+  <form id="entrar">
+    <h1>Cosmos</h1>
+    <p class="meta">No painel do computador, abra Ajustes, toque em Autorizar um aparelho e digite aqui o código que aparecer.</p>
+    <label for="codigo">Código</label>
+    <input id="codigo" class="campo" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required autofocus>
+    <label for="nome">Nome deste aparelho</label>
+    <input id="nome" class="campo" maxlength="40" autocomplete="off" value="Celular">
+    <p id="erro" class="erro" role="alert" hidden></p>
+    <button class="primario">Entrar</button>
+  </form>
+</main>
+<script type="module" src="/entrada-celular.js"></script>
+</body>
+</html>

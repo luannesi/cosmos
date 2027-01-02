@@ -167,6 +167,9 @@ def _parser_do_acervo(sub) -> None:
                    help="arquivo HTML de saída (padrão: reports/mapa-do-cerebro.html)")
     p = sub.add_parser("panel", help="abre o painel local no navegador")
     p.add_argument("--port", type=int, help="porta fixa (padrão: a primeira livre desde 5220)")
+    p.add_argument("--phone", nargs="?", const="", metavar="NOME",
+                   help="abre também para o celular, pela rede privada; NOME é o deste computador nela "
+                        "(só na primeira vez)")
     p.add_argument("--no-open", dest="no_open", action="store_true",
                    help="não abre o navegador")
 
@@ -472,7 +475,7 @@ def _executar(repo: Path, ident: Identidade, args) -> int:
         "area": lambda: acervo.cmd_area(repo, ident, args),
         "undo": lambda: acervo.cmd_undo(repo, ident, args),
         "map": lambda: acervo.cmd_map(repo, args),
-        "panel": lambda: acervo.cmd_panel(repo, args),
+        "panel": lambda: acervo.cmd_panel(repo, ident, args),
         "upgrade": lambda: acervo.cmd_upgrade(repo, ident, args),
         "id": lambda: acervo.saida({"id": ids.novo_id(args.tipo)}),
         "index": lambda: acervo.cmd_index_rebuild(repo, ident, args),

@@ -40,7 +40,7 @@ SO_DO_DONO = [
     "inbox connect klip https://example.invalid/x.git", "inbox disconnect klip",
     "promote x --into .claude/commands", "key new humano --principal pessoa@exemplo.com",
     "note update NTE-1 --privacy cloud_allowed", "task update TSK-1 --execution any",
-    "notify --channel grupo --message oi", "vault import /outra/pasta",
+    "notify --channel grupo --message oi", "vault import /outra/pasta", "panel --phone", "panel --phone pc.rede.example",
 ]
 DIA_A_DIA = [
     "task create --title 'Pagar a luz'", "task done TSK-1", "note create --title x --body -",

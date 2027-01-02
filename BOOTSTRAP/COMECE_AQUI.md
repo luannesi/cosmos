@@ -38,7 +38,7 @@ Abra a IA na pasta do **cérebro**.
 
 Também funciona pedir com as suas palavras: "guarda esse documento", "transforma isso em skill", "mostra o mapa do meu cérebro".
 
-Para ver tudo no navegador, rode `bin/cosmos panel` na pasta do cérebro. No Windows, `bin\cosmos.cmd panel`.
+Para ver tudo no navegador, rode `bin/cosmos panel` na pasta do cérebro. No Windows, `bin\cosmos.cmd panel`. Para abrir também no celular, `/celular`.
 
 ## Onde fica cada coisa
 

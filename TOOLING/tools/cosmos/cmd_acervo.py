@@ -350,17 +350,22 @@ def cmd_map(repo: Path, args) -> None:
     saida(mapa.gerar(repo, destino))
 
 
-def cmd_panel(repo: Path, args) -> int:
+def cmd_panel(repo: Path, ident: Identidade, args) -> int:
     """
     `cosmos panel`: o painel próprio do COSMOS (`tools/painel`), servido só para
-    este computador e sem dependência além das da CLI. Fica até Ctrl+C.
+    este computador e sem dependência além das da CLI. Fica até Ctrl+C. Abrir para o
+    celular (§21.3) é decisão da pessoa.
     """
+    if args.phone is not None and not ident.eh_humano:
+        raise ErroCosmos("§21.3: só a pessoa abre o painel para outros aparelhos", "policy")
     try:
         from ..painel import servidor
     except ImportError as exc:
         raise ErroCosmos(f"o painel não está neste cérebro (tools/painel): {exc}", "policy")
     try:
-        return servidor.servir(repo, args.port, abrir=not args.no_open)
+        return servidor.servir(repo, args.port, abrir=not args.no_open, celular=args.phone)
+    except ValueError as exc:
+        raise ErroCosmos(str(exc), "policy")
     except (OSError, OverflowError) as exc:
         raise ErroCosmos(f"a porta {args.port} não está disponível ({exc}): "
                         "escolha outra com --port", "policy")
