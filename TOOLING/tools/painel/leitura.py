@@ -82,7 +82,8 @@ def _lista(valor) -> list:
 
 
 class Leitor:
-    def __init__(self, repo: Path):
+    def __init__(self, repo: Path, sem_locais: bool = False):
+        self.sem_locais = sem_locais        # fora deste computador, item `local_only` não existe
         self.repo = repo.resolve()
         self._arquivos: dict[str, tuple] = {}      # rel -> (marca, dados)
         self._trava = threading.RLock()
@@ -148,10 +149,13 @@ class Leitor:
         hoje = _dt.date.today()
         areas, itens, ilegiveis = {}, {}, []
         crus: dict[str, dict] = {}
+        presos: set[str] = set()
         estados: dict[str, dict] = {}
         for rel, (_, dados) in self._arquivos.items():
             if "erro" in dados:
-                ilegiveis.append({"caminho": rel, "motivo": dados["erro"]})
+                # Sem o cabeçalho não dá para saber se é `local_only`: de longe, só o código.
+                onde = (ids.id_do_nome(Path(rel).name) or "state.md") if self.sem_locais else rel
+                ilegiveis.append({"caminho": onde, "motivo": dados["erro"]})
                 continue
             fm = dados["fm"]
             if rel.endswith("/state.md"):
@@ -162,6 +166,9 @@ class Leitor:
                                "arquivada": fm.get("status") == "archived"}
                 continue
             eid = ids.id_do_nome(Path(rel).name)
+            if self.sem_locais and fm.get("privacy") == "local_only":
+                presos.add(eid)
+                continue
             crus[eid] = dados
             tipo = str(fm.get("type") or ids.tipo_de(eid) or "")
             itens[eid] = {
@@ -197,6 +204,7 @@ class Leitor:
                                         "declarada": False, "arquivada": False})
 
         ligacoes, quebradas, aproveitados = self._ligar(itens, crus)
+        quebradas = [q for q in quebradas if q["para"] not in presos]
         for it in itens.values():
             self._classificar(it, hoje, aproveitados)
 
@@ -205,7 +213,7 @@ class Leitor:
             "semana": self._semana(itens, crus, hoje), "pausado": pausado, "dias_parado": DIAS_PARADO,
             "areas": sorted(areas.values(), key=lambda a: dobrar(a["titulo"])),
             "itens": list(itens.values()), "ligacoes": ligacoes,
-            "quebradas": quebradas, "ilegiveis": ilegiveis,
+            "quebradas": quebradas, "ilegiveis": ilegiveis, "so_no_computador": len(presos),
         }
 
     @staticmethod

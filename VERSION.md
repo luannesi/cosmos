@@ -2,6 +2,16 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.14.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- O painel também abre no celular, pela rede privada dos seus aparelhos: `/celular` mostra o passo a passo. Vem desligado, e nada fica público na internet
+- Cada aparelho entra com um código que vale uma vez, e perde o acesso em Ajustes, na hora
+- Item marcado para ficar só no computador não aparece no celular
+- A IA não abre o painel para outros aparelhos sem a sua confirmação
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.13.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

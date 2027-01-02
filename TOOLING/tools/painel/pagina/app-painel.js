@@ -31,7 +31,7 @@ const MODOS = {
 };
 const REPETE = { "": "Não repete", daily: "Todo dia", weekdays: "Dias úteis", weekly: "Toda semana", biweekly: "A cada duas semanas",
   monthly: "Todo mês", quarterly: "A cada três meses", yearly: "Todo ano" };
-const TEMAS = { sistema: "Igual ao computador", light: "Claro", dark: "Escuro" };
+const TEMAS = { sistema: "Igual ao aparelho", light: "Claro", dark: "Escuro" };
 
 const guardado = (chave, validos, padrao) => {
   try { const v = localStorage.getItem(chave); return v in validos ? v : padrao; } catch { return padrao; }
@@ -90,8 +90,9 @@ async function pedir(url, corpo) {
   try {
     r = await fetch(url, corpo && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
   } catch {
-    throw Object.assign(new Error("O painel foi encerrado. Rode cosmos panel de novo para voltar"), { desligado: true });
+    throw Object.assign(new Error(dados?.celular ? "O computador não respondeu. Veja se o painel está aberto nele" : "O painel foi encerrado. Rode cosmos panel de novo para voltar"), { desligado: true });
   }
+  if (r.status === 401) { location.replace("/"); await new Promise(() => {}); }     // o acesso deste aparelho foi retirado
   const d = await r.json();
   if (!r.ok) throw new Error(d.erro);
   return d;
@@ -309,7 +310,7 @@ async function verCopia() { try { copia = await pedir("/api/copia"); } catch { /
 function lembreteCopia() {
   if (!copia?.avisar || adiado("sem-copia")) return null;
   return el("section", { class: "lembrete", "aria-label": "Cópia de segurança" }, icone("cloud-upload"),
-    el("div", {}, el("p", {}, copia.remoto ? `Há ${copia.dias} dias sem cópia fora deste computador` : "Este cérebro só existe neste computador"),
+    el("div", {}, el("p", {}, copia.remoto ? `Há ${copia.dias} dias sem cópia fora do computador` : "Este cérebro só existe no computador"),
       !copia.remoto && el("p", { class: "meta" }, "Peça ao Claude para criar um repositório privado para ele")),
     el("div", { class: "elos" }, copia.remoto && el("button", { class: "elo", type: "button", onclick: aoGravar(() => noCerebro("sincronizar")) }, "Sincronizar"),
       el("button", { class: "discreto", type: "button", onclick: () => { guardar("sem-copia", Date.now() + SEMANA); mostrar(); } }, "Agora não")));
@@ -583,7 +584,7 @@ async function carregarItem(id, lugar, fechar, focar) {
     ...[...porTipo].map(([t, ls]) => bloco(t, ls.map(l => l.para))),
     bloco("Citado por", chegam.map(l => l.de)),
     !saem.length && !chegam.length && it.no_mapa && el("p", { class: "meta" }, "Ainda sem ligação com outros itens"),
-    el("div", { class: "arquivo" }, el("code", { title: it.caminho }, it.caminho), el("button", { class: "discreto", type: "button", onclick: async () => {
+    !dados.celular && el("div", { class: "arquivo" }, el("code", { title: it.caminho }, it.caminho), el("button", { class: "discreto", type: "button", onclick: async () => {
       try { await pedir("/api/abrir", { id }); recado("Arquivo aberto no seu editor"); } catch (e) { avisar(e.message); } } }, "Abrir arquivo"))));
   if (!fechar) {
     tela.querySelector(".base")?.remove();
@@ -721,7 +722,42 @@ function telaAjustes() {
     el("h2", { class: "secao" }, "Este cérebro"), el("div", { class: "cartao" },
       el("div", { class: "verifica" }, el("div", {}, el("h2", {}, dados.cerebro),
         el("p", { class: "meta" }, `${plural(dados.itens.length, "item", "itens")}, ${plural(dados.ligacoes.length, "ligação", "ligações")} e ${plural(areasEmUso().length, "área", "áreas")}. Cada mudança feita aqui entra no histórico do Git`))),
-      el("button", { class: "discreto", type: "button", onclick: () => ir("saude") }, "Abrir o cockpit")))));
+      el("button", { class: "discreto", type: "button", onclick: () => ir("saude") }, "Abrir o cockpit")),
+    el("h2", { class: "secao" }, dados.celular ? "Este aparelho" : "No celular"), dados.celular ? esteAparelho() : cartaoAparelhos())));
+}
+
+function esteAparelho() {
+  const presos = dados.so_no_computador;
+  return el("div", { class: "cartao" }, el("div", { class: "verifica" }, el("p", { class: "meta" }, "Você está vendo o cérebro do seu computador, pela rede privada",
+    presos > 0 && `. ${plural(presos, "item fica", "itens ficam")} só nele`)),
+    el("button", { class: "discreto", type: "button", onclick: async () => { try { await pedir("/api/sair", {}); location.replace("/"); } catch (e) { avisar(e.message); } } }, "Sair deste aparelho"));
+}
+
+function cartaoAparelhos() {
+  const cartao = el("div", { class: "cartao" });
+  let conhecidos = null, codigo = "", vence = 0;
+  const fazer = async (corpo, depois) => { try { depois(await pedir("/api/aparelhos", corpo)); await ver(); } catch (e) { avisar(e.message); } };
+  const ver = async () => {
+    const s = await pedir("/api/aparelhos").catch(() => null);
+    if (!s) return;
+    if (codigo && (Date.now() > vence || s.aparelhos.some(a => !conhecidos?.includes(a.id)))) {
+      if (Date.now() <= vence) recado("Aparelho autorizado");
+      codigo = "";
+    }
+    if (!codigo) conhecidos = s.aparelhos.map(a => a.id);
+    const naData = t => quando(new Date(t * 1000).toLocaleDateString("sv-SE"));
+    cartao.replaceChildren(...(s.ligado ? [
+      el("div", { class: "verifica" }, el("div", {}, el("p", {}, s.endereco.slice(8)), el("p", { class: "meta" }, "Abra este endereço no celular, com a rede privada ligada nele"))),
+      ...s.aparelhos.map(a => el("div", { class: "verifica" }, el("div", {}, el("p", {}, a.nome), el("p", { class: "meta" }, `Autorizado ${naData(a.criado)}, usado ${naData(a.visto)}`)),
+        el("button", { class: "secundario", type: "button", onclick: () => fazer({ acao: "retirar", id: a.id }, () => recado(`${a.nome} não abre mais o cérebro`)) }, "Retirar"))),
+      codigo ? el("div", { class: "codigo", role: "status" }, el("p", { class: "meta" }, "Digite no celular. Vale uma vez, por cinco minutos"), el("p", { class: "numero" }, `${codigo.slice(0, 4)} ${codigo.slice(4)}`))
+        : el("button", { class: "discreto", type: "button", onclick: () => fazer({ acao: "codigo" }, r => { codigo = r.codigo; vence = Date.now() + 300000; }) }, "Autorizar um aparelho"),
+    ] : [el("div", { class: "verifica" }, el("div", {}, el("p", {}, "Desligado"),
+      el("p", { class: "meta" }, "O painel só abre neste computador. Para usar no celular, pela sua rede privada, use /celular no Claude")))]));
+  };
+  ver();
+  const ciclo = setInterval(() => cartao.isConnected ? codigo && ver() : clearInterval(ciclo), 2500);
+  return cartao;
 }
 
 // ------------------------------------------------------------- agir

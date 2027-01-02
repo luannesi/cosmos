@@ -52,10 +52,10 @@ def capturar(repo: Path, texto: str) -> str:
 
 
 class Escritor:
-    def __init__(self, repo: Path, leitor: Leitor | None = None):
+    def __init__(self, repo: Path, leitor: Leitor | None = None, trava: threading.Lock | None = None):
         self.repo = repo
         self.leitor = leitor or Leitor(repo)
-        self.trava = threading.Lock()       # uma gravação por vez: cada uma é um commit
+        self.trava = trava or threading.Lock()       # uma gravação por vez: cada uma é um commit
         self._recibos: dict[str, list[str]] = {}
 
     def capturar(self, texto: str) -> str:

@@ -290,6 +290,8 @@ def _so_do_dono(a) -> str:
         return fixos[comando, sub]
     if comando == "resume":
         return "retira a pausa: as automações voltam a rodar"
+    if comando == "panel" and a.phone is not None:
+        return "abre o cérebro para outros aparelhos, pela rede privada"
     if comando == "upgrade" and (a.apply or a.undo):
         return "troca as ferramentas e as proteções do cérebro"
     if comando == "promote" and a.into:

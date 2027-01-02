@@ -1,6 +1,6 @@
 # Acervo — especificação
 
-**Versão:** 1.6
+**Versão:** 1.7
 **Idioma normativo:** PT-BR
 **Documentos irmãos:** [Runtime](runtime.md) · [Integração com o Claude Code](integracao-claude-code.md)
 
@@ -1168,7 +1168,7 @@ cosmos person log <PER-id> --text "…" [--date]  # registro datado (§7.3.2)
 cosmos habit log <HAB-id> [--date] [--text]    # marca o dia; repetir não duplica
 cosmos review prepare [--days <n>]             # os fatos da semana; só lê (§7.3.3)
 cosmos undo <commit>…                         # §18.2: volta atrás em mudanças de itens
-cosmos map | panel                           # retrato do cérebro em HTML; painel local
+cosmos map | panel [--phone [<nome>]]        # retrato do cérebro em HTML; painel local, e no celular (§21.3)
 cosmos commit | sync                         # único caminho de commit e sincronização de agentes
 cosmos key new <papel> | register <papel> <arquivo.pub> | verify [<commit>] | list
 cosmos upgrade [--apply | --undo]            # leva o cérebro ao formato do kit (§18.1); sem opção, só mostra o plano
@@ -1234,6 +1234,18 @@ O contrato é maior do que o uso. Quem só guarda, acha e decide não precisa sa
 - Avançado não é obsoleto: funciona igual, e `cosmos <comando> --help` o explica.
 - O que um guia, um comando de conversa ou uma skill manda a pessoa usar **MUST** estar no uso do dia.
 - Um cérebro que não usa nada do avançado é conforme. A parte avançada **MUST NOT** gerar erro nem aviso no validador enquanto não for usada.
+
+### 21.3 Painel fora do computador
+
+O painel é local: escuta só no próprio computador e recusa pedido feito por outro endereço. Abri-lo para outro aparelho da pessoa é opcional e segue estas regras.
+
+- Vem desligado, vale enquanto o processo roda, e só a pessoa liga (Runtime §16).
+- O painel **MUST NOT** escutar na rede. Quem entrega o pedido do aparelho é uma rede privada da pessoa, com criptografia, numa porta local separada da do computador. Nessa porta, tudo exige a autorização do aparelho, e o painel **MUST NOT** deduzir a origem de um pedido por cabeçalho.
+- Cada aparelho entra com um código gerado no computador, que vale uma vez e por poucos minutos, e recebe uma chave própria. Tentativas erradas derrubam o código. A pessoa vê os aparelhos autorizados e retira qualquer um com efeito imediato; aparelho sem uso perde o acesso.
+- Aparelho sem autorização **MUST** receber só a tela de entrada, sem nada do cérebro.
+- Chaves e aparelhos são desta máquina: **MUST NOT** entrar no histórico do Git.
+- Item `local_only` **MUST NOT** ser mostrado, achado pela busca nem alterado de outro aparelho; a tela **SHOULD** dizer quantos ficaram de fora.
+- De outro aparelho não se autoriza aparelho nem se abre programa no computador.
 
 ## 22. API
 
