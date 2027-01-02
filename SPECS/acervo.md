@@ -904,7 +904,7 @@ context:
   warnings: []
   untrusted: []        # trechos external_source, marcados
   episodic: []         # registros da camada episódica (§4.2), sempre separados
-  agenda: {}           # só sem recorte: tarefas vencidas e de hoje, decisões e aprovações em aberto, total do inbox
+  agenda: {}           # só sem recorte: tarefas vencidas e de hoje, decisões, aprovações e propostas de rotinas em aberto, total do inbox
   omitted: {}          # quantos itens de cada lista não couberam no orçamento
 provenance: []
 ```

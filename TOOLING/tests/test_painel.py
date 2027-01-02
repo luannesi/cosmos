@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.cosmos import yamlio
 from tools.painel import escrita, servidor
+from tools.painel.escrita import Escritor, Recusa
 from tools.painel.leitura import Leitor, dobrar
 
 HOJE = dt.date.today()
@@ -79,7 +80,7 @@ def test_arquivo_quebrado_e_ligacao_quebrada_aparecem(repo):
 
 
 def test_ferramentas_e_pastas_ocultas_ficam_fora(repo):
-    for pasta in ("tools/x", ".claude", "runtime/runs", "projects/node_modules"):
+    for pasta in ("tools/x", ".claude", "runtime/handoffs", "projects/node_modules"):
         _gravar(repo, pasta, _id("NTE", "A"))
     assert _itens(repo) == {}
 
@@ -415,3 +416,56 @@ def test_rotas_novas(pedir):
     for rota, corpo in (("/api/tarefa", {"texto": " "}), ("/api/tarefa", {"texto": "x", "prazo": ["y"]}),
                         ("/api/cerebro", {"acao": "apagar"})):
         assert pedir("POST", rota, json.dumps(corpo), Content_Type="application/json")[0] == 400
+
+
+# ------------------------------------------------------------- agentes e rotinas
+
+def _rotina(repo, letra="A", **campos) -> str:
+    desde = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=9)).isoformat()
+    return _gravar(repo, "runtime/automations", _id("AUT", letra), type="automation", name="Organizador", agent="agent.organizador",
+                   mode="propose", enabled=True, created_at=desde, enabled_at=desde, schedule="daily 00:00", **campos)
+
+
+def _execucao(repo, letra, aut, *situacoes, **campos) -> str:
+    return _gravar(repo, "runtime/runs", _id("RUN", letra), "Relatório com " + _id("TSK", "A"), type="run", agent="agent.organizador",
+                   automation=aut, created_at=dt.datetime.now(dt.timezone.utc).isoformat(), **{"status": "completed", **campos},
+                   proposals=[{"n": n, "action": "task.done", "id": _id("TSK", "A"), "status": s} for n, s in enumerate(situacoes, 1)])
+
+
+def test_execucao_com_proposta_espera_a_pessoa_e_as_outras_nao(repo):
+    _gravar(repo, "tasks", _id("TSK", "A"), status="todo")
+    aut = _rotina(repo)
+    a, b = _execucao(repo, "A", aut, "pending", "refused"), _execucao(repo, "B", aut, "accepted")
+    tarefa = _gravar(repo, "runtime/runs", _id("RUN", "C"), type="run", status="running", task=_id("TSK", "A"))
+    itens = _itens(repo)
+    assert (itens[a]["grupo"], itens[b]["grupo"]) == ("proposta", "") and tarefa not in itens
+    assert [p["status"] for p in Leitor(repo).item(a)["propostas"]] == ["pending", "refused"]
+    assert Leitor(repo).estado()["ligacoes"] == []          # o relatório cita, mas não é conhecimento
+
+
+def test_cockpit_diz_quando_cada_rotina_rodou(repo):
+    aut = _rotina(repo)
+    _execucao(repo, "A", aut, "pending", "applied", slot=f"{HOJE}T00:00")
+    r, = Leitor(repo).saude()["rotinas"]
+    assert (r["id"], r["ultima"]["situacao"], r["ultima"]["esperam"], r["ultima"]["feitas"]) == (aut, "completed", 1, 1)
+    assert r["proxima"] == f"{HOJE + dt.timedelta(days=1)}T00:00"
+
+
+@pytest.mark.parametrize("campos,estado", [
+    ({"slot": f"{HOJE}T00:00"}, "ok"), ({"slot": f"{HOJE}T00:00", "status": "failed", "reason": "sem rede"}, "atencao"),
+    ({"slot": f"{HOJE - dt.timedelta(days=3)}T00:00"}, "atencao")], ids=["rodou", "falhou", "não rodou"])
+def test_rotina_que_nao_roda_pede_acao(repo, monkeypatch, campos, estado):
+    monkeypatch.setattr("tools.cosmos.agentes.FOLGA", dt.timedelta(0))
+    _execucao(repo, "A", _rotina(repo), **campos)
+    v = next(v for v in Leitor(repo).saude()["verificacoes"] if v["titulo"] == "Rotinas")
+    assert v["estado"] == estado
+
+
+@pytest.mark.parametrize("acao,esperado", [("aceitar", "accept"), ("recusar", "decline")])
+def test_resposta_a_proposta_vira_comando(repo, acao, esperado):
+    run = _execucao(repo, "A", _rotina(repo), "pending", "pending")
+    e = Escritor(repo)
+    assert e._passos(Leitor(repo).item(run), acao, {"numeros": "1,2"}) == [["run", esperado, run, "1", "2"]]
+    for ruim in ({}, {"numeros": "1; pause"}, {"numeros": ""}, {"numeros": "1", "x": "y"}):
+        with pytest.raises(Recusa):
+            e._passos(Leitor(repo).item(run), acao, ruim)

@@ -21,7 +21,8 @@ import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from ..cosmos import areas as areas_da_vida, gitops, ids, ledger, registros, saude, semana, yamlio
+from ..cosmos import agentes, areas as areas_da_vida, captura, gitops, ids, ledger, registros, saude, semana, yamlio
+from ..cosmos.repo import ErroCosmos
 
 DIAS_PARADO = 90
 DIAS_INBOX = 7
@@ -29,14 +30,14 @@ DIAS_SEM_COPIA = 3
 
 # Pastas de topo que não guardam conteúdo da pessoa.
 FORA = {"tools", "bin", "indexes", "graph", "reports", "workflows", "metadata", "audit"}
-ORDEM_LIDA = {"approvals", "automations"}
+ORDEM_LIDA = {"approvals", "automations", "runs"}
 
 ENCERRADO = {"done", "cancelled", "canceled", "archived", "closed", "resolved", "completed",
              "superseded", "delivered", "accepted", "rejected", "approved", "verified",
-             "expired", "abandoned", "materialized", "decided"}
+             "expired", "abandoned", "materialized", "decided", "failed"}
 COM_PRAZO = {"task", "project", "milestone", "deadline", "deliverable"}
 PRIORIDADE = {"critical": 0, "urgent": 0, "high": 1, "normal": 2, "medium": 2, "low": 3}
-GRUPOS = ["atrasado", "hoje", "aprovacao", "tarefa", "habito", "inbox", "decisao", "rascunho"]
+GRUPOS = ["atrasado", "hoje", "aprovacao", "proposta", "tarefa", "habito", "inbox", "decisao", "rascunho"]
 
 _ID = re.compile(r"\b[A-Z]{2,4}-\d{8}-[" + ids.ALFABETO + r"]{6}\b")
 _PALAVRA = re.compile(r"[^\W\d_]{4,}")
@@ -169,8 +170,10 @@ class Leitor:
             if self.sem_locais and fm.get("privacy") == "local_only":
                 presos.add(eid)
                 continue
-            crus[eid] = dados
             tipo = str(fm.get("type") or ids.tipo_de(eid) or "")
+            if tipo == "run" and not fm.get("agent"):
+                continue            # o andamento de uma tarefa: quem aparece é ela
+            crus[eid] = dados
             itens[eid] = {
                 "id": eid, "tipo": tipo, "titulo": str(fm.get("title") or eid),
                 "situacao": str(fm.get("status") or ""),
@@ -207,6 +210,8 @@ class Leitor:
         quebradas = [q for q in quebradas if q["para"] not in presos]
         for it in itens.values():
             self._classificar(it, hoje, aproveitados)
+            if it["tipo"] == "run" and agentes.conta(crus[it["id"]]["fm"], "pending"):
+                it["grupo"], it["parado"] = "proposta", False
 
         return {
             "versao": self._versao, "cerebro": self.repo.name, "hoje": hoje.isoformat(),
@@ -241,6 +246,8 @@ class Leitor:
 
         for eid, dados in crus.items():
             fm = dados["fm"]
+            if itens[eid]["tipo"] == "run":
+                continue            # o relatório de uma rotina cita itens, mas não é conhecimento
             ligar(eid, fm.get("project"), "projeto")
             ligar(eid, fm.get("parent_task"), "projeto")
             for foco in _lista(fm.get("focus")):
@@ -300,7 +307,8 @@ class Leitor:
                 return None
             dados = self._arquivos[it["caminho"]][1]
             return {**it, "corpo": dados["corpo"],
-                    "motivo_bloqueio": str(dados["fm"].get("blocked_reason") or "")}
+                    "motivo_bloqueio": str(dados["fm"].get("blocked_reason") or dados["fm"].get("reason") or ""),
+                    **({"propostas": dados["fm"].get("proposals") or []} if it["tipo"] == "run" else {})}
 
     def caminho(self, eid: str) -> Path | None:
         it = self.item(eid)
@@ -337,10 +345,11 @@ class Leitor:
         with self._trava:
             est = self.estado()
             sugestoes = self._sugerir(est)
-        return {"verificacoes": self._verificar(est), "areas": self._por_area(est),
+            rotinas = self._rotinas()
+        return {"verificacoes": self._verificar(est, rotinas), "rotinas": rotinas, "areas": self._por_area(est),
                 "sugestoes": sugestoes, "sistema": self._sistema(est)}
 
-    def _verificar(self, est: dict) -> list[dict]:
+    def _verificar(self, est: dict, rotinas: list[dict]) -> list[dict]:
         itens = est["itens"]
         ligados = {x for l in est["ligacoes"] for x in (l["de"], l["para"])}
         limite = (_dt.date.today() - _dt.timedelta(days=DIAS_INBOX)).isoformat()
@@ -365,6 +374,10 @@ class Leitor:
         ver("Caixa de entrada", [i["id"] for i in itens if i["grupo"] == "inbox"
                                  and _dia_local(i["criado"]) < limite],
             f"{{n}} esperando há mais de {DIAS_INBOX} dias: faça a triagem", "Triagem em dia", acao="triagem")
+        if rotinas:
+            ver("Rotinas", [r["id"] for r in rotinas if r["faltou"]],
+                "{n} sem rodar no último horário: veja o motivo na rotina, ou se o computador está agendado (/agente no Claude)",
+                "Todas rodaram no horário")
         ver("Notas soltas", [i["id"] for i in itens if i["tipo"] == "note" and i["id"] not in ligados
                              and not i["arquivado"]],
             "{n} sem ligação com outra coisa", "Todas as notas estão ligadas")
@@ -373,6 +386,34 @@ class Leitor:
                               and i["situacao"] not in ENCERRADO],
             "Sem área entre tarefas e projetos: {n}", "Tarefas e projetos têm área")
         return saida
+
+    def _rotinas(self) -> list[dict]:
+        """O que roda sozinho: quando, o que fez da última vez e se deixou de rodar (Runtime §29.1)."""
+        agora = _dt.datetime.now(captura.fuso_da_pessoa(self.repo)).replace(tzinfo=None, microsecond=0)
+        fms = {ids.id_do_nome(Path(rel).name): d["fm"] for rel, (_, d) in self._arquivos.items()
+               if rel.startswith("runtime/") and "fm" in d and d["fm"].get("agent")}
+        saida = []
+        for aid, fm in fms.items():
+            if ids.tipo_de(aid) != "automation":
+                continue
+            runs = sorted((r for r in fms.values() if r.get("automation") == aid), key=lambda r: str(r.get("created_at") or ""))
+            r, horario, proxima, faltou = runs[-1] if runs else None, str(fm.get("schedule") or ""), "", False
+            try:
+                if fm.get("enabled") is True and horario:
+                    proxima = agentes.proximo(horario, agora).isoformat(timespec="minutes")
+                    devia = agentes.ultimo(horario, agora, _dt.timedelta(days=8))
+                    desde = _dt.datetime.fromisoformat(str(fm.get("enabled_at")).replace("Z", "+00:00")).astimezone(
+                        captura.fuso_da_pessoa(self.repo)).replace(tzinfo=None)
+                    faltou = bool(devia and desde < devia <= agora - agentes.FOLGA) and not any(
+                        x.get("status") == "completed" and str(x.get("slot") or "") >= devia.isoformat(timespec="minutes") for x in runs)
+            except (ValueError, ErroCosmos):
+                faltou = True
+            saida.append({"id": aid, "nome": str(fm.get("name") or aid), "horario": horario, "modo": str(fm.get("mode") or ""),
+                          "ligada": fm.get("enabled") is True, "proxima": proxima, "faltou": faltou,
+                          "ultima": r and {"id": str(r.get("id") or ""), "quando": _data(r.get("created_at")), "situacao": str(r.get("status") or ""),
+                                           "motivo": str(r.get("reason") or ""), "esperam": agentes.conta(r, "pending"),
+                                           "feitas": agentes.conta(r, "applied")}})
+        return sorted(saida, key=lambda r: (not r["ligada"], r["nome"]))
 
     @staticmethod
     def _por_area(est: dict) -> list[dict]:

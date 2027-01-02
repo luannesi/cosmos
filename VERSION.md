@@ -2,6 +2,17 @@
 
 A versão do kit é a `TAG` de `TOOLING/tools/cosmos/layout.py`. O formato do cérebro é o número `FORMATO`, no mesmo arquivo, e só muda junto com uma migração.
 
+## v0.15.0
+
+Formato do cérebro: 2, o mesmo da v0.2.0.
+
+- Crie os seus agentes, com `/agente`: cada um tem um horário, o que lê e o que pode propor. Ele deixa um relatório curto e propostas, e nada muda até você aceitar
+- Um agente pode coordenar outros: lê os relatórios deles, e cada um continua nos próprios limites
+- As propostas aparecem no painel e no `/dia`, com **Aceitar**, **Recusar** e **Desfazer**. O Cockpit mostra quando cada rotina rodou, a próxima vez e se alguma deixou de rodar
+- O modelo roda sem ferramentas e sem acesso aos arquivos. Item só deste computador nunca entra
+- Depois de cinco vezes com tudo aceito, você pode deixar uma rotina fazer sozinha. Ela volta a só propor no primeiro deslize
+- Para receber num cérebro existente, `cosmos upgrade`
+
 ## v0.14.0
 
 Formato do cérebro: 2, o mesmo da v0.2.0.

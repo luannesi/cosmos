@@ -27,6 +27,7 @@ def _json(dados) -> str:
 
 def _linha(item: dict) -> str:
     detalhes = [str(item[k]) for k in ("due_date", "priority", "area") if item.get(k) and item[k] != "normal"]
+    detalhes += [f"{item[k]} {t}" for k, t in (("pending", "esperando"), ("done", "feitas")) if item.get(k)]
     titulo = " ".join(str(item.get("title") or "").split())
     return f"- {item['id']} {titulo[:100]}" + (f" ({', '.join(detalhes)})" if detalhes else "")
 
@@ -46,6 +47,7 @@ def _agenda(agenda: dict) -> list[str]:
         _lista("Tarefas vencidas", agenda.get("overdue", []), 12, "task list"),
         _lista("Tarefas de hoje", agenda.get("due_today", []), 12, "task list"),
         _lista("Decisões em aberto", agenda.get("open_decisions", []), 8, "decision list"),
+        _lista("Rotinas: propostas esperando a pessoa, ou coisas feitas desde ontem", agenda.get("routines", []), 8, "run show <código>"),
         _lista("Aprovações esperando a pessoa", agenda.get("pending_approvals", []), 8, "approval list"),
     ]
 

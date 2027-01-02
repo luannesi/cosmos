@@ -68,7 +68,7 @@ Os arquivos em `metadata/policies/`, `runtime/policies/`, `runtime/agents/`, `ru
 ([regra 11](../SPECS/GOLDEN_RULES.md)).
 
 A automação `briefing-diario`, criada no onboarding, nasce desligada. O briefing roda quando você
-digita `/dia`.
+digita `/dia`. Para criar as suas rotinas, veja [agentes-e-rotinas.md](./agentes-e-rotinas.md).
 
 ## Assinatura
 

@@ -7,8 +7,8 @@ const VOLTA = Math.PI * 2;
 const FAIXAS = [[7, "7 dias"], [30, "30 dias"], [90, "90 dias"], [Infinity, "antes"]];
 const VAO = 0.035;                  // entre fatias
 const ABERTURA = 0.2;               // no alto, onde ficam os nomes das faixas
-export const URGENTE = ["atrasado", "hoje", "aprovacao"];
-const COR = { atrasado: "danger", hoje: "warning", aprovacao: "warning" };
+export const URGENTE = ["atrasado", "hoje", "aprovacao", "proposta"];
+const COR = { atrasado: "danger", hoje: "warning", aprovacao: "warning", proposta: "warning" };
 const PASSO = 17, FILEIRA = 14;     // espaço de um item, no arco e no raio
 
 // Divide a volta entre as fatias: proporcional ao tamanho, com um mínimo legível.
@@ -215,7 +215,7 @@ export class Mapa {
       if (it.grupo === "atrasado") {
         const l = 7 * t;
         c.beginPath(); c.moveTo(x, y - l); c.lineTo(x + l, y + l * 0.8); c.lineTo(x - l, y + l * 0.8); c.closePath(); c.fill();
-      } else if (it.grupo === "hoje" || it.grupo === "aprovacao") {
+      } else if (["hoje", "aprovacao", "proposta"].includes(it.grupo)) {
         const l = 7 * t;
         c.beginPath(); c.moveTo(x, y - l); c.lineTo(x + l, y); c.lineTo(x, y + l); c.lineTo(x - l, y); c.closePath(); c.fill();
       } else if (it.tipo === "project") {

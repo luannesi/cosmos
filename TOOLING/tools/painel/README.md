@@ -30,7 +30,7 @@ movimento. A cor e a forma dizem a situação, nunca a área: triângulo vermelh
 área; depois de aproximar, escolhe o item.
 
 O Cockpit começa pelo que pede ação, cada aviso com o botão que o resolve; depois vêm o dia, os focos da
-semana e os hábitos. Áreas da vida, reuniões, decisões e verificações em ordem ficam recolhidas no fim.
+semana, as rotinas e os hábitos. Áreas da vida, reuniões, decisões e verificações em ordem ficam recolhidas no fim.
 Abre pelo ícone do Pro ou por Ajustes.
 
 Uma tarefa com prazo pode se repetir: ao concluir, a próxima já nasce. Os focos saem da última revisão,
@@ -60,6 +60,7 @@ Tudo passa pela CLI do cérebro, com o mesmo registro e o mesmo histórico de se
 | Concluir | `cosmos task done` |
 | Trocar prazo, repetição, situação, prioridade ou área | `cosmos <tipo> update` |
 | Marcar hábito | `cosmos habit log` |
+| Aceitar ou recusar o que uma rotina propôs | `cosmos run accept`, `cosmos run decline` |
 | Triagem | `cosmos <tipo> create --source-refs`, e a captura é arquivada |
 | Gravar agora | `cosmos commit` |
 | Sincronizar | `cosmos sync` |

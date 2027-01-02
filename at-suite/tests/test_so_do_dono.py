@@ -34,6 +34,7 @@ def hook(repo, comando: str = "", identity=HUMAN, **evento) -> dict:
 SO_DO_DONO = [
     "resume", "upgrade --apply", "upgrade --undo", "--format json resume", "upgrade --app",
     "onboarding run --answers inbox/x.yaml", "bootstrap sync", "agent sync",
+    "agent create --name x --reads task", "agent update agent.x --proposes task.done", "automation enable AUT-1", "automation disable AUT-1",
     "automation create --name x", "automation update AUT-1 --field mode=auto", "automation promote AUT-1",
     "approval approve APV-1", "approval update APV-1 --field status=approved",
     "run reset RUN-1", "repo migrate a b --entity NTE-1 --target ../outro",
@@ -46,7 +47,7 @@ DIA_A_DIA = [
     "task create --title 'Pagar a luz'", "task done TSK-1", "note create --title x --body -",
     "note create --title x --body \"$(cat wiki/a.md)\"", "task update TSK-1 --due-date 2026-01-02",
     "sync", "validate", "upgrade", "onboarding questions", "inbox pull", "inbox list", "pause --reason x",
-    "notify --message oi", "automation list", "approval list", "--help", "comando-que-nao-existe",
+    "notify --message oi", "automation list", "automation run AUT-1", "automation schedule", "run accept RUN-1 1", "run decline RUN-1 2", "approval list", "--help", "comando-que-nao-existe",
 ]
 
 

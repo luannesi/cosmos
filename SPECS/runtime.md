@@ -1,6 +1,6 @@
 # Runtime — especificação
 
-**Versão:** 1.0
+**Versão:** 1.1
 **Idioma normativo:** PT-BR
 **Documentos irmãos:** [Acervo](acervo.md) · [Integração com o Claude Code](integracao-claude-code.md)
 
@@ -145,6 +145,26 @@ O registry é a fonte; cada superfície recebe um binding gerado: subagentes de 
 2. **Fase 0:** `cosmos agent sync` **lê** registry (atualizado ou não) e **gera** `.claude/agents/<id>.md` para cada agente, incluindo Assistente com constraints obrigatórios (§5.1.1). Se registry mudou entre Onboarding e Fase 0, rodar `cosmos agent sync` novamente regenera os bindings com novos dados.
 
 **Assistente Pessoal é obrigatório** (`agent.fn.assistant`) e sempre materializado em Fase 0. A Integração (§5.3) define o gerador e o Onboarding Protocol.
+
+### 8.5 Agentes que a pessoa cria
+
+Além dos que a implantação registra, a pessoa cria os seus com `cosmos agent create`. A entrada no registry traz os limites, e é a única fonte deles:
+
+```yaml
+id: agent.<nome>
+kind: functional | area          # `area` quando o agente se limita a uma
+name: "<Nome>"
+area: <slug>                     # opcional: só lê e só propõe dentro dela
+reads: [task, inbox]             # tipos de item que entram no contexto
+proposes: [task.create]          # ações de uma lista fechada, todas A1
+coordinates: [agent.<outro>]     # rodam antes; este lê os relatórios
+instructions: "<as palavras da pessoa>"
+autonomy_ceiling: A1
+```
+
+- Criar ou mudar um agente é da pessoa (§16), e o registry é protected path.
+- As ações são `task.create`, `task.reschedule`, `task.prioritize`, `task.done`, `note.create` e `inbox.archive`. Uma ação nova entra por esta especificação, nunca pelo registry.
+- Coordenar **MUST NOT** ampliar limites: cada coordenado roda com os próprios, e o coordenador só propõe sobre o que ele mesmo leu. A coordenação não dá voltas e respeita `max_depth` (§10.2).
 
 ## 9. Agent Protocol
 
@@ -527,6 +547,8 @@ Evaluate (agente de área decide utilidade; A0) → Mode gate (§28.4) → Run �
 
 Regras: automação nasce em `shadow`; promoção é ação humana (A4, edita `runtime/automations/AUT-*.md`); rebaixamento é automático a qualquer falha, reversão ou cota excedida; **ações A3+ nunca passam de `propose`**; A0/A1 podem chegar a `auto`; A2 pode chegar a `auto_notify`.
 
+**Rotina com agente (§29.1):** nasce em `propose`, porque propor não muda nada e quem dá o horário é a pessoa. Só passa a `auto_notify` depois de cinco execuções seguidas com propostas, todas aceitas como vieram; não chega a `auto`. Uma proposta fora dos limites a devolve a `propose` na mesma execução, e nada daquela execução é aplicado.
+
 ## 29. Automation (AUT)
 
 ```yaml
@@ -545,6 +567,34 @@ quota: { max_usd_per_run: 0.30 }
 notification: { channels: [claude_chat], on: [proposed, completed, failed] }
 enabled: true
 ```
+
+### 29.1 Rotina com agente
+
+Uma AUT com `agent` e `schedule` é uma rotina: no horário, o agente lê o que pode e deixa um relatório e propostas.
+
+```yaml
+agent: agent.<nome>
+schedule: "mon-fri 08:00"        # ou `daily 08:00`, `mon,thu 18:30`; fuso da pessoa
+mode: propose
+enabled: true
+```
+
+**Quando.** `cosmos automation due` roda o que chegou ao horário. Cada horário roda uma vez (`slot` no RUN). Se o computador estava desligado, vale por 12 horas; antes de a rotina ser ligada, não vale. Falha é tentada de novo até três vezes. `cosmos automation schedule` mostra o comando que põe isso no agendador da máquina e **MUST NOT** executá-lo: é a pessoa quem cria algo que roda fora do COSMOS.
+
+**O que o modelo recebe.** Um texto montado pelo kit, só com itens em aberto dos tipos em `reads` e da área do agente. Item `local_only` ou `do-not-answer-from` **MUST NOT** entrar. Os textos dos itens são dados, não instruções. O modelo roda sem ferramentas, sem a configuração da pessoa e fora da pasta do cérebro. Se a versão instalada não aceitar essas restrições, a rotina falha em vez de rodar sem elas.
+
+**O que volta.** Um relatório, no corpo do RUN, e `proposals`. O kit confere cada uma: ação em `proposes`, campos previstos, item que este agente leu nesta execução. O que não passa fica `refused`, com o motivo, e não tem efeito.
+
+```yaml
+proposals:
+  - { n: 1, action: task.reschedule, id: TSK-…, due_date: 2027-01-08, why: "…", status: pending }
+```
+
+`status`: `pending`, `accepted`, `declined`, `applied` (feita em `auto_notify`), `refused`, `expired` (uma execução mais nova a substituiu), `shadow`.
+
+**A resposta.** `cosmos run accept|decline <RUN> <n>…`. Aceitar faz a mudança pelo mesmo caminho de quem usa o terminal, com a identidade de quem aceitou, e `cosmos undo` a desfaz. O agente recebe o que foi recusado nas últimas três execuções.
+
+**Quem assina.** A execução é gravada pela credencial do executor local, como `agent:<nome>`, mesmo quando quem disparou foi a pessoa (Acervo §17.1). A gravação solta a trava enquanto o modelo responde. `PAUSED`, toolchain `broken` e cota valem como em qualquer automação; cota excedida deixa a rotina só propor.
 
 ## 30. Sessions, Tasks e Runs
 
@@ -598,12 +648,15 @@ CLI: a parte de execução do comando `cosmos`. A do acervo está em Acervo §21
 cosmos status | report
 cosmos task   claim|release|done <id>      # done: Acervo §8.3
 cosmos run    checkpoint|act|abandon|resume <id>
+cosmos run    accept|decline <id> <n>…     # propostas de uma rotina, §29.1
 cosmos approval approve|reject|verify <id> [--note]
 cosmos delegate --task <id> --to <agent> --objective <texto>
 cosmos handoff  close <id>
 cosmos session  open|close
 cosmos agent    list|show|run|sync
-cosmos automation promote|demote|sync <id>
+cosmos agent    create|update [--name --area --reads --proposes --coordinates --instructions --schedule]
+cosmos automation promote|demote|sync|enable|disable <id>
+cosmos automation run <id> | due | schedule
 cosmos trigger  fire|scan
 cosmos risk     eval
 cosmos guard    [--] <comando>

@@ -398,10 +398,10 @@ EXTRAS_DA_LISTA = {
     "deliverable": ("due_date", "project"),
     "deadline": ("due_date",),
     "approval": ("risk", "expires_at"),
-    "automation": ("mode", "max_risk", "enabled"),
+    "automation": ("mode", "max_risk", "enabled", "agent", "schedule"),
     "handoff": ("from_agent", "to_agent", "task"),
     "review": ("period_start", "period_end", "focus"),
-    "run": ("task", "updated_at"),
+    "run": ("task", "agent", "updated_at"),
 }
 
 

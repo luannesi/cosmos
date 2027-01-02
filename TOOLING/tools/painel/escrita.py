@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -125,6 +126,10 @@ class Escritor:
             return [["task", "done", eid]]
         if acao == "registrar" and tipo == "habit":
             return [["habit", "log", eid]]
+        if acao in ("aceitar", "recusar") and tipo == "run":
+            if set(dados) != {"numeros"} or not re.fullmatch(r"\d{1,2}(,\d{1,2})*", dados["numeros"]):
+                raise Recusa(400, "pedido inválido")
+            return [["run", "accept" if acao == "aceitar" else "decline", eid, *dados["numeros"].split(",")]]
         if acao == "mudar" and tipo in ids.PREFIXOS and not it["caminho"].startswith("runtime/"):
             campos = self._campos(dados)
             if tipo == "task" and dados == {"situacao": "done"}:
